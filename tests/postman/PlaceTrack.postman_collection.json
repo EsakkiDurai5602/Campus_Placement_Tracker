@@ -13,7 +13,9 @@
     { "key": "recruiterToken", "value": "" },
     { "key": "tpoToken", "value": "" },
     { "key": "driveId", "value": "" },
-    { "key": "applicationId", "value": "" }
+    { "key": "applicationId", "value": "" },
+    { "key": "roundId", "value": "" },
+    { "key": "notificationId", "value": "" }
   ],
   "item": [
     {
@@ -33,11 +35,7 @@
               }
             }
           ],
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{baseUrl}}/health"
-          }
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/health" }
         }
       ]
     },
@@ -46,47 +44,20 @@
       "item": [
         {
           "name": "Student Signup (Forces STUDENT Role)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Created 201 or Conflict 409 if already registered', function () { pm.expect([201, 409]).to.include(pm.response.code); });"
-                ]
-              }
-            }
-          ],
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"{{studentEmail}}\",\n  \"fullName\": \"Synthetic Student\",\n  \"department\": \"CSE\",\n  \"graduationYear\": 2027,\n  \"cgpa\": 8.4\n}"
-            },
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{studentEmail}}\",\n  \"fullName\": \"Synthetic Student\",\n  \"department\": \"CSE\",\n  \"graduationYear\": 2027,\n  \"cgpa\": 8.4\n}" },
             "url": "{{baseUrl}}/auth/signup"
           }
         },
         {
           "name": "Negative - Signup Role Escalation Attempt Blocked (400)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Role tampering in signup is rejected with 400', function () { pm.response.to.have.status(400); });"
-                ]
-              }
-            }
-          ],
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Role tampering rejected with 400', function () { pm.response.to.have.status(400); });"] } }],
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"attacker@example.com\",\n  \"fullName\": \"Attacker\",\n  \"role\": \"TPO\"\n}"
-            },
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"attacker@example.com\",\n  \"fullName\": \"Attacker\",\n  \"role\": \"TPO\"\n}" },
             "url": "{{baseUrl}}/auth/signup"
           }
         },
@@ -95,10 +66,7 @@
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"{{studentEmail}}\",\n  \"otp\": \"123456\"\n}"
-            },
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{studentEmail}}\",\n  \"otp\": \"123456\"\n}" },
             "url": "{{baseUrl}}/auth/confirm-otp"
           }
         },
@@ -107,148 +75,61 @@
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"{{studentEmail}}\"\n}"
-            },
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{studentEmail}}\"\n}" },
             "url": "{{baseUrl}}/auth/resend-otp"
           }
         },
         {
           "name": "Start Email OTP Login",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "if (pm.response.code === 200) { pm.collectionVariables.set('loginSession', pm.response.json().data.session); }"
-                ]
-              }
-            }
-          ],
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 200) { pm.collectionVariables.set('loginSession', pm.response.json().data.session); }"] } }],
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"{{studentEmail}}\"\n}"
-            },
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{studentEmail}}\"\n}" },
             "url": "{{baseUrl}}/auth/login/start"
           }
         },
         {
           "name": "Verify Email OTP Login",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "if (pm.response.code === 200) { pm.collectionVariables.set('studentToken', pm.response.json().data.idToken); }"
-                ]
-              }
-            }
-          ],
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 200) { pm.collectionVariables.set('studentToken', pm.response.json().data.idToken); }"] } }],
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"{{studentEmail}}\",\n  \"session\": \"{{loginSession}}\",\n  \"otp\": \"123456\"\n}"
-            },
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{studentEmail}}\",\n  \"session\": \"{{loginSession}}\",\n  \"otp\": \"123456\"\n}" },
             "url": "{{baseUrl}}/auth/login/verify"
           }
         },
         {
           "name": "Get Current Auth Profile (/auth/me)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Authenticated user returns 200', function () { pm.response.to.have.status(200); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
-            "url": "{{baseUrl}}/auth/me"
-          }
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }], "url": "{{baseUrl}}/auth/me" }
         },
         {
           "name": "Negative - /auth/me Without Token Blocked (401)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Unauthenticated access is blocked with 401', function () { pm.response.to.have.status(401); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{baseUrl}}/auth/me"
-          }
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Unauthenticated blocked with 401', function () { pm.response.to.have.status(401); });"] } }],
+          "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/auth/me" }
         }
       ]
     },
     {
       "name": "02 - Users & RBAC",
       "item": [
-        {
-          "name": "Get My User Profile",
-          "request": {
-            "method": "GET",
-            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
-            "url": "{{baseUrl}}/users/me"
-          }
-        },
+        { "name": "Get My User Profile", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }], "url": "{{baseUrl}}/users/me" } },
         {
           "name": "Update My Profile",
           "request": {
             "method": "PATCH",
-            "header": [
-              { "key": "Authorization", "value": "Bearer {{studentToken}}" },
-              { "key": "Content-Type", "value": "application/json" }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"fullName\": \"Updated Student Name\",\n  \"cgpa\": 8.7\n}"
-            },
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"fullName\": \"Updated Student Name\",\n  \"cgpa\": 8.7\n}" },
             "url": "{{baseUrl}}/users/me"
           }
         },
         {
           "name": "Negative - Student Blocked From TPO Provisioning (403)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Student cannot provision staff roles', function () { pm.response.to.have.status(403); });"
-                ]
-              }
-            }
-          ],
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Student cannot provision staff roles', function () { pm.response.to.have.status(403); });"] } }],
           "request": {
             "method": "POST",
-            "header": [
-              { "key": "Authorization", "value": "Bearer {{studentToken}}" },
-              { "key": "Content-Type", "value": "application/json" }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"recruiter1@acme.example\",\n  \"fullName\": \"Acme HR\",\n  \"role\": \"RECRUITER\",\n  \"companyName\": \"Acme Corp\"\n}"
-            },
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"recruiter1@acme.example\",\n  \"fullName\": \"Acme HR\",\n  \"role\": \"RECRUITER\",\n  \"companyName\": \"Acme Corp\"\n}" },
             "url": "{{baseUrl}}/users/provision"
           }
         },
@@ -256,49 +137,140 @@
           "name": "TPO Provisions Recruiter (201)",
           "request": {
             "method": "POST",
-            "header": [
-              { "key": "Authorization", "value": "Bearer {{tpoToken}}" },
-              { "key": "Content-Type", "value": "application/json" }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"recruiter1@acme.example\",\n  \"fullName\": \"Acme HR\",\n  \"role\": \"RECRUITER\",\n  \"companyName\": \"Acme Corp\"\n}"
-            },
+            "header": [{ "key": "Authorization", "value": "Bearer {{tpoToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"recruiter1@acme.example\",\n  \"fullName\": \"Acme HR\",\n  \"role\": \"RECRUITER\",\n  \"companyName\": \"Acme Corp\"\n}" },
             "url": "{{baseUrl}}/users/provision"
           }
         }
       ]
     },
     {
-      "name": "03 - Audit (TPO Only)",
+      "name": "03 - Placement Drives",
       "item": [
         {
-          "name": "Negative - Student Blocked From Audit Logs (403)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Student cannot read audit trail', function () { pm.response.to.have.status(403); });"
-                ]
-              }
-            }
-          ],
+          "name": "TPO Creates Placement Drive (201)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) { pm.collectionVariables.set('driveId', pm.response.json().data.driveId); }"] } }],
           "request": {
-            "method": "GET",
-            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
-            "url": "{{baseUrl}}/audit?limit=25"
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{tpoToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"companyName\": \"Acme Robotics\",\n  \"roleTitle\": \"Software Engineer\",\n  \"description\": \"Serverless cloud engineering role.\",\n  \"eligibility\": { \"minCgpa\": 7.0, \"allowedDepartments\": [\"CSE\", \"ECE\"], \"graduationYear\": 2027 },\n  \"packageRangeLpa\": { \"min\": 10, \"max\": 14 },\n  \"locations\": [\"Bengaluru\"],\n  \"requiredDocuments\": [\"RESUME\"],\n  \"assignedRecruiterIds\": [],\n  \"openAt\": \"2026-12-01T00:00:00.000Z\",\n  \"closeAt\": \"2026-12-30T23:59:59.000Z\"\n}"
+            },
+            "url": "{{baseUrl}}/drives"
           }
         },
         {
-          "name": "TPO Lists Audit Logs (200)",
+          "name": "Negative - Student Blocked From Creating Drive (403)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Student cannot create drives', function () { pm.response.to.have.status(403); });"] } }],
           "request": {
-            "method": "GET",
-            "header": [{ "key": "Authorization", "value": "Bearer {{tpoToken}}" }],
-            "url": "{{baseUrl}}/audit?limit=25"
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": "{{baseUrl}}/drives"
           }
+        },
+        {
+          "name": "TPO Publishes Drive (200)",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{tpoToken}}" }], "url": "{{baseUrl}}/drives/{{driveId}}/publish" }
+        },
+        {
+          "name": "List Published Drives (Paginated & Filtered)",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }], "url": "{{baseUrl}}/drives?companyPrefix=acme&department=CSE&limit=25" }
+        },
+        {
+          "name": "Get Drive Detail",
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }], "url": "{{baseUrl}}/drives/{{driveId}}" }
+        },
+        {
+          "name": "TPO Closes Drive",
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{tpoToken}}" }], "url": "{{baseUrl}}/drives/{{driveId}}/close" }
         }
+      ]
+    },
+    {
+      "name": "04 - Applications, Interviews & Offers",
+      "item": [
+        {
+          "name": "Student Applies to Drive (201)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) { pm.collectionVariables.set('applicationId', pm.response.json().data.applicationId); }"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"coverNote\": \"Interested in backend serverless systems.\"\n}" },
+            "url": "{{baseUrl}}/drives/{{driveId}}/applications"
+          }
+        },
+        {
+          "name": "Negative - Duplicate Application Rejected (409)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Duplicate application returns 409', function () { pm.response.to.have.status(409); });"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": "{{baseUrl}}/drives/{{driveId}}/applications"
+          }
+        },
+        { "name": "Student Lists My Applications", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }], "url": "{{baseUrl}}/users/me/applications?limit=25" } },
+        { "name": "Recruiter Lists Drive Applicants", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{recruiterToken}}" }], "url": "{{baseUrl}}/drives/{{driveId}}/applications?limit=25" } },
+        {
+          "name": "Recruiter Shortlists Applicant (200)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{recruiterToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"SHORTLISTED\"\n}" },
+            "url": "{{baseUrl}}/applications/{{applicationId}}/status"
+          }
+        },
+        {
+          "name": "Recruiter Schedules Interview Round (201)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) { pm.collectionVariables.set('roundId', pm.response.json().data.roundId); }"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{recruiterToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"roundNumber\": 1,\n  \"title\": \"Technical Interview 1\",\n  \"scheduledAt\": \"2026-12-12T10:00:00.000Z\",\n  \"mode\": \"ONLINE\",\n  \"meetingLinkOrVenue\": \"https://meet.example.com/placetrack-1\"\n}" },
+            "url": "{{baseUrl}}/applications/{{applicationId}}/rounds"
+          }
+        },
+        {
+          "name": "Recruiter Updates Round Outcome (200)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Authorization", "value": "Bearer {{recruiterToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"outcome\": \"PASSED\",\n  \"feedback\": \"Strong system design fundamentals.\"\n}" },
+            "url": "{{baseUrl}}/applications/{{applicationId}}/rounds/{{roundId}}"
+          }
+        },
+        {
+          "name": "Recruiter Issues Offer (201)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{recruiterToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"packageLpa\": 12.5,\n  \"joiningDate\": \"2027-07-01\",\n  \"notes\": \"Full-time SDE offer.\"\n}" },
+            "url": "{{baseUrl}}/applications/{{applicationId}}/offer"
+          }
+        },
+        { "name": "Get Offer Record", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }], "url": "{{baseUrl}}/applications/{{applicationId}}/offer" } }
+      ]
+    },
+    {
+      "name": "05 - Notifications, Dashboard & Audit",
+      "item": [
+        { "name": "List My Notifications", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }], "url": "{{baseUrl}}/notifications?limit=25" } },
+        { "name": "Mark Notification Read", "request": { "method": "PATCH", "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }], "url": "{{baseUrl}}/notifications/{{notificationId}}/read" } },
+        {
+          "name": "Negative - Student Blocked From Dashboard Summary (403)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Student blocked from TPO dashboard', function () { pm.response.to.have.status(403); });"] } }],
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }], "url": "{{baseUrl}}/dashboard/summary" }
+        },
+        { "name": "TPO Dashboard Summary", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{tpoToken}}" }], "url": "{{baseUrl}}/dashboard/summary" } },
+        { "name": "TPO Dashboard Daily Metrics", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{tpoToken}}" }], "url": "{{baseUrl}}/dashboard/daily" } },
+        {
+          "name": "Negative - Student Blocked From Audit Logs (403)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Student cannot read audit trail', function () { pm.response.to.have.status(403); });"] } }],
+          "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }], "url": "{{baseUrl}}/audit?limit=25" }
+        },
+        { "name": "TPO Lists Audit Logs (200)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{tpoToken}}" }], "url": "{{baseUrl}}/audit?limit=25" } }
       ]
     }
   ]

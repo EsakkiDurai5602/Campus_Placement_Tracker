@@ -73,7 +73,8 @@
           "COGNITO_USER_POOL_ID": { "Ref": "PlaceTrackUserPool" },
           "COGNITO_CLIENT_ID": { "Ref": "PlaceTrackUserPoolClient" },
           "ALLOWED_WEB_ORIGINS": { "Ref": "AllowedWebOrigins" },
-          "CURSOR_SIGNING_SALT": { "Ref": "CursorSigningSalt" }
+          "CURSOR_SIGNING_SALT": { "Ref": "CursorSigningSalt" },
+          "SES_SENDER_EMAIL": { "Ref": "SesSenderEmail" }
         }
       }
     }
@@ -262,6 +263,141 @@
             }
           }
         }
+      }
+    },
+    "PlaceTrackWebSocketApi": {
+      "Type": "AWS::ApiGatewayV2::Api",
+      "Properties": {
+        "Name": {
+          "Fn::Sub": "placetrack-${Environment}-ws"
+        },
+        "ProtocolType": "WEBSOCKET",
+        "RouteSelectionExpression": "$request.body.action"
+      }
+    },
+    "WebsocketFunction": {
+      "Type": "AWS::Serverless::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "placetrack-${Environment}-websocket"
+        },
+        "CodeUri": "../backend",
+        "Handler": "websocket.handler",
+        "Policies": [
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "dynamodb:GetItem",
+                  "dynamodb:PutItem",
+                  "dynamodb:DeleteItem"
+                ],
+                "Resource": [
+                  { "Fn::GetAtt": ["PlaceTrackTable", "Arn"] }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "Metadata": {
+        "BuildMethod": "esbuild",
+        "BuildProperties": {
+          "Minify": true,
+          "Target": "es2022",
+          "Format": "cjs",
+          "Sourcemap": true,
+          "EntryPoints": ["src/handlers/websocket.ts"]
+        }
+      }
+    },
+    "WebsocketFunctionPermission": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "Action": "lambda:InvokeFunction",
+        "FunctionName": { "Ref": "WebsocketFunction" },
+        "Principal": "apigateway.amazonaws.com",
+        "SourceArn": {
+          "Fn::Sub": "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${PlaceTrackWebSocketApi}/*/*"
+        }
+      }
+    },
+    "WsConnectIntegration": {
+      "Type": "AWS::ApiGatewayV2::Integration",
+      "Properties": {
+        "ApiId": { "Ref": "PlaceTrackWebSocketApi" },
+        "IntegrationType": "AWS_PROXY",
+        "IntegrationUri": {
+          "Fn::Sub": "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${WebsocketFunction.Arn}/invocations"
+        }
+      }
+    },
+    "WsDisconnectIntegration": {
+      "Type": "AWS::ApiGatewayV2::Integration",
+      "Properties": {
+        "ApiId": { "Ref": "PlaceTrackWebSocketApi" },
+        "IntegrationType": "AWS_PROXY",
+        "IntegrationUri": {
+          "Fn::Sub": "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${WebsocketFunction.Arn}/invocations"
+        }
+      }
+    },
+    "WsDefaultIntegration": {
+      "Type": "AWS::ApiGatewayV2::Integration",
+      "Properties": {
+        "ApiId": { "Ref": "PlaceTrackWebSocketApi" },
+        "IntegrationType": "AWS_PROXY",
+        "IntegrationUri": {
+          "Fn::Sub": "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${WebsocketFunction.Arn}/invocations"
+        }
+      }
+    },
+    "WsConnectRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": { "Ref": "PlaceTrackWebSocketApi" },
+        "RouteKey": "$connect",
+        "AuthorizationType": "NONE",
+        "Target": {
+          "Fn::Sub": "integrations/${WsConnectIntegration}"
+        }
+      }
+    },
+    "WsDisconnectRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": { "Ref": "PlaceTrackWebSocketApi" },
+        "RouteKey": "$disconnect",
+        "Target": {
+          "Fn::Sub": "integrations/${WsDisconnectIntegration}"
+        }
+      }
+    },
+    "WsDefaultRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": { "Ref": "PlaceTrackWebSocketApi" },
+        "RouteKey": "$default",
+        "Target": {
+          "Fn::Sub": "integrations/${WsDefaultIntegration}"
+        }
+      }
+    },
+    "WsDeployment": {
+      "Type": "AWS::ApiGatewayV2::Deployment",
+      "DependsOn": ["WsConnectRoute", "WsDisconnectRoute", "WsDefaultRoute"],
+      "Properties": {
+        "ApiId": { "Ref": "PlaceTrackWebSocketApi" }
+      }
+    },
+    "WsStage": {
+      "Type": "AWS::ApiGatewayV2::Stage",
+      "Properties": {
+        "ApiId": { "Ref": "PlaceTrackWebSocketApi" },
+        "DeploymentId": { "Ref": "WsDeployment" },
+        "StageName": { "Ref": "Environment" }
       }
     },
     "HealthFunction": {
@@ -482,6 +618,353 @@
           "EntryPoints": ["src/handlers/users.ts"]
         }
       }
+    },
+    "DrivesFunction": {
+      "Type": "AWS::Serverless::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "placetrack-${Environment}-drives"
+        },
+        "CodeUri": "../backend",
+        "Handler": "drives.handler",
+        "Policies": [
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "dynamodb:GetItem",
+                  "dynamodb:BatchGetItem",
+                  "dynamodb:PutItem",
+                  "dynamodb:UpdateItem",
+                  "dynamodb:Query"
+                ],
+                "Resource": [
+                  { "Fn::GetAtt": ["PlaceTrackTable", "Arn"] },
+                  { "Fn::Sub": "${PlaceTrackTable.Arn}/index/GSI1" },
+                  { "Fn::Sub": "${PlaceTrackTable.Arn}/index/GSI2" }
+                ]
+              }
+            ]
+          }
+        ],
+        "Events": {
+          "DrivesList": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/drives",
+              "Method": "GET"
+            }
+          },
+          "DrivesCreate": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/drives",
+              "Method": "POST"
+            }
+          },
+          "DrivesGetOne": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/drives/{driveId}",
+              "Method": "GET"
+            }
+          },
+          "DrivesUpdate": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/drives/{driveId}",
+              "Method": "PATCH"
+            }
+          },
+          "DrivesPublish": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/drives/{driveId}/publish",
+              "Method": "POST"
+            }
+          },
+          "DrivesClose": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/drives/{driveId}/close",
+              "Method": "POST"
+            }
+          }
+        }
+      },
+      "Metadata": {
+        "BuildMethod": "esbuild",
+        "BuildProperties": {
+          "Minify": true,
+          "Target": "es2022",
+          "Format": "cjs",
+          "Sourcemap": true,
+          "EntryPoints": ["src/handlers/drives.ts"]
+        }
+      }
+    },
+    "ApplicationsFunction": {
+      "Type": "AWS::Serverless::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "placetrack-${Environment}-applications"
+        },
+        "CodeUri": "../backend",
+        "Handler": "applications.handler",
+        "Environment": {
+          "Variables": {
+            "WS_API_ENDPOINT": {
+              "Fn::Sub": "https://${PlaceTrackWebSocketApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}"
+            }
+          }
+        },
+        "Policies": [
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "dynamodb:GetItem",
+                  "dynamodb:PutItem",
+                  "dynamodb:UpdateItem",
+                  "dynamodb:DeleteItem",
+                  "dynamodb:Query"
+                ],
+                "Resource": [
+                  { "Fn::GetAtt": ["PlaceTrackTable", "Arn"] },
+                  { "Fn::Sub": "${PlaceTrackTable.Arn}/index/GSI2" }
+                ]
+              },
+              {
+                "Effect": "Allow",
+                "Action": ["execute-api:ManageConnections"],
+                "Resource": [
+                  {
+                    "Fn::Sub": "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${PlaceTrackWebSocketApi}/${Environment}/POST/@connections/*"
+                  }
+                ]
+              },
+              {
+                "Effect": "Allow",
+                "Action": ["ses:SendEmail"],
+                "Resource": "*"
+              }
+            ]
+          }
+        ],
+        "Events": {
+          "MyApplicationsGet": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/users/me/applications",
+              "Method": "GET"
+            }
+          },
+          "DriveApplicationsList": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/drives/{driveId}/applications",
+              "Method": "GET"
+            }
+          },
+          "DriveApplicationsApply": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/drives/{driveId}/applications",
+              "Method": "POST"
+            }
+          },
+          "ApplicationGetOne": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/applications/{applicationId}",
+              "Method": "GET"
+            }
+          },
+          "ApplicationUpdateStatus": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/applications/{applicationId}/status",
+              "Method": "PATCH"
+            }
+          },
+          "ApplicationRoundsList": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/applications/{applicationId}/rounds",
+              "Method": "GET"
+            }
+          },
+          "ApplicationRoundsCreate": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/applications/{applicationId}/rounds",
+              "Method": "POST"
+            }
+          },
+          "ApplicationRoundsUpdate": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/applications/{applicationId}/rounds/{roundId}",
+              "Method": "PATCH"
+            }
+          },
+          "ApplicationOfferIssue": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/applications/{applicationId}/offer",
+              "Method": "POST"
+            }
+          },
+          "ApplicationOfferGet": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/applications/{applicationId}/offer",
+              "Method": "GET"
+            }
+          }
+        }
+      },
+      "Metadata": {
+        "BuildMethod": "esbuild",
+        "BuildProperties": {
+          "Minify": true,
+          "Target": "es2022",
+          "Format": "cjs",
+          "Sourcemap": true,
+          "EntryPoints": ["src/handlers/applications.ts"]
+        }
+      }
+    },
+    "NotificationsFunction": {
+      "Type": "AWS::Serverless::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "placetrack-${Environment}-notifications"
+        },
+        "CodeUri": "../backend",
+        "Handler": "notifications.handler",
+        "Policies": [
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "dynamodb:GetItem",
+                  "dynamodb:UpdateItem",
+                  "dynamodb:Query"
+                ],
+                "Resource": [
+                  { "Fn::GetAtt": ["PlaceTrackTable", "Arn"] }
+                ]
+              }
+            ]
+          }
+        ],
+        "Events": {
+          "NotificationsList": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/notifications",
+              "Method": "GET"
+            }
+          },
+          "NotificationsMarkRead": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/notifications/{notificationId}/read",
+              "Method": "PATCH"
+            }
+          }
+        }
+      },
+      "Metadata": {
+        "BuildMethod": "esbuild",
+        "BuildProperties": {
+          "Minify": true,
+          "Target": "es2022",
+          "Format": "cjs",
+          "Sourcemap": true,
+          "EntryPoints": ["src/handlers/notifications.ts"]
+        }
+      }
+    },
+    "DashboardFunction": {
+      "Type": "AWS::Serverless::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "placetrack-${Environment}-dashboard"
+        },
+        "CodeUri": "../backend",
+        "Handler": "dashboard.handler",
+        "Policies": [
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "dynamodb:GetItem",
+                  "dynamodb:Query"
+                ],
+                "Resource": [
+                  { "Fn::GetAtt": ["PlaceTrackTable", "Arn"] }
+                ]
+              }
+            ]
+          }
+        ],
+        "Events": {
+          "DashboardSummaryGet": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/dashboard/summary",
+              "Method": "GET"
+            }
+          },
+          "DashboardDailyGet": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/dashboard/daily",
+              "Method": "GET"
+            }
+          }
+        }
+      },
+      "Metadata": {
+        "BuildMethod": "esbuild",
+        "BuildProperties": {
+          "Minify": true,
+          "Target": "es2022",
+          "Format": "cjs",
+          "Sourcemap": true,
+          "EntryPoints": ["src/handlers/dashboard.ts"]
+        }
+      }
     }
   },
   "Outputs": {
@@ -497,6 +980,12 @@
       "Description": "Base URL for PlaceTrack HTTP API (append /api/v1).",
       "Value": {
         "Fn::Sub": "https://${PlaceTrackHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+      }
+    },
+    "WebSocketUrl": {
+      "Description": "WebSocket endpoint URL for real-time updates.",
+      "Value": {
+        "Fn::Sub": "wss://${PlaceTrackWebSocketApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}"
       }
     },
     "TableName": {
