@@ -1,0 +1,11 @@
+{
+  "name": "placetrack-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PlaceTrack — Campus Placement Tracker SaaS (Problem A) serverless monorepo",
+  "scripts": {
+    "sam:validate": "sam validate --template-file infra/sam_template_prod.json --region ap-south-1",
+    "sam:validate:lint": "sam validate --template-file infra/sam_template_prod.json --region ap-south-1 --lint",
+    "sam:build": "sam build --template-file infra/sam_template_prod.json"
+  }
+}

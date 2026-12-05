@@ -1,0 +1,48 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# Environment & local secrets (allow templates only)
+.env
+.env.*
+!.env.example
+!frontend-web/.env.example
+!frontend-mobile/.env.example
+!backend/.env.example
+!tests/postman/*.example
+*.pem
+*.key
+*.p12
+
+# AWS SAM / CloudFormation build artifacts & local config
+.aws-sam/
+samconfig.toml
+
+# Build outputs
+dist/
+build/
+out/
+.next/
+.expo/
+web-build/
+android/
+ios/
+*.apk
+*.aab
+*.tsbuildinfo
+
+# Test & coverage outputs
+coverage/
+playwright-report/
+test-results/
+*.sqlite
+*.db
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
