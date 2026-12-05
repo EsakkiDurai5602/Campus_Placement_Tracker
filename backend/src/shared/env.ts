@@ -17,7 +17,9 @@ const envSchema = z.object({
     ),
   CURSOR_SIGNING_SALT: z.string().min(8).default('placetrack-default-cursor-salt'),
   SES_SENDER_EMAIL: z.string().email().default('noreply@example.com'),
-  WS_API_ENDPOINT: z.string().default('')
+  WS_API_ENDPOINT: z.string().default(''),
+  DOCUMENTS_BUCKET_NAME: z.string().default('placetrack-dev-documents'),
+  PAYMENT_SECRET_ARN: z.string().default('')
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

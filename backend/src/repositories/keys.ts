@@ -82,6 +82,18 @@ export const Keys = {
     PK: 'STATS#DAILY',
     SK: dateYmd
   }),
+  documentMeta: (documentId: string) => ({
+    PK: `DOCUMENT#${documentId}`,
+    SK: 'META'
+  }),
+  paymentOrder: (orderId: string) => ({
+    PK: `PAYMENT#${orderId}`,
+    SK: 'META'
+  }),
+  idempotency: (scope: string, key: string) => ({
+    PK: `IDEMPOTENCY#${scope}#${key}`,
+    SK: 'REQUEST'
+  }),
   auditEvent: (entityType: string, entityId: string, timestamp: string, eventId: string) => ({
     PK: `ENTITY#${entityType}#${entityId}`,
     SK: `AUDIT#${timestamp}#${eventId}`,

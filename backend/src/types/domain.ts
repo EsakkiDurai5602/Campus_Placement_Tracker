@@ -167,3 +167,38 @@ export interface DailyMetric {
   drivesCreated: number;
   applicationsSubmitted: number;
 }
+
+export type DocumentPurpose = 'RESUME' | 'OFFER_LETTER' | 'CERTIFICATE';
+
+export interface DocumentRecord {
+  documentId: string;
+  ownerUserId: string;
+  purpose: DocumentPurpose;
+  relatedEntityId?: string | undefined;
+  s3Key: string;
+  filename: string;
+  contentType: string;
+  sizeBytes: number;
+  sha256?: string | undefined;
+  status: 'PENDING_UPLOAD' | 'READY';
+  createdAt: string;
+  updatedAt?: string | undefined;
+}
+
+export type PaymentStatus = 'CREATED' | 'PAID' | 'FAILED' | 'REFUND_PENDING' | 'REFUNDED';
+
+export interface PaymentOrder {
+  orderId: string;
+  userId: string;
+  amountPaise: number;
+  currency: string;
+  purpose: string;
+  status: PaymentStatus;
+  paymentId?: string | undefined;
+  refundId?: string | undefined;
+  failureReason?: string | undefined;
+  idempotencyKey?: string | undefined;
+  createdAt: string;
+  updatedAt: string;
+}
+
