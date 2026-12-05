@@ -198,6 +198,43 @@ export async function seedSyntheticData(options: {
     });
   }
 
+  // Materialize summary & daily counters so dashboard charts populate immediately without table scans
+  const summaryCounts: Record<string, number> = {
+    totalDrives: dataset.drives.length,
+    publishedDrives: dataset.drives.filter((d) => d.status === 'PUBLISHED').length
+  };
+  for (const st of STATUSES) summaryCounts[st] = 0;
+  const dailyMap = new Map<string, { drivesCreated: number; applicationsSubmitted: number }>();
+
+  for (const d of dataset.drives) {
+    const day = d.createdAt.slice(0, 10);
+    const entry = dailyMap.get(day) ?? { drivesCreated: 0, applicationsSubmitted: 0 };
+    entry.drivesCreated += 1;
+    dailyMap.set(day, entry);
+  }
+  for (const a of dataset.applications) {
+    summaryCounts[a.status] = (summaryCounts[a.status] ?? 0) + 1;
+    const day = a.createdAt.slice(0, 10);
+    const entry = dailyMap.get(day) ?? { drivesCreated: 0, applicationsSubmitted: 0 };
+    entry.applicationsSubmitted += 1;
+    dailyMap.set(day, entry);
+  }
+
+  items.push({
+    ...Keys.dashboardSummary(),
+    entityRecordType: 'DASHBOARD_SUMMARY',
+    isSynthetic: true,
+    ...summaryCounts
+  });
+  for (const [day, counts] of dailyMap.entries()) {
+    items.push({
+      ...Keys.dashboardDaily(day),
+      entityRecordType: 'DASHBOARD_DAILY',
+      isSynthetic: true,
+      ...counts
+    });
+  }
+
   const totalItemsWritten = await batchPutAll(options.docClient, options.tableName, items);
   return { totalItemsWritten };
 }

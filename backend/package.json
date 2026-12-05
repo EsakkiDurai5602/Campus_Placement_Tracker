@@ -10,7 +10,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "audit:deps": "npm audit --audit-level=high"
+    "audit:deps": "npm audit --audit-level=high",
+    "seed:dev": "node --experimental-strip-types src/scripts/runSeedCli.ts",
+    "seed:cleanup": "node --experimental-strip-types src/scripts/runSeedCli.ts --cleanup"
   },
   "dependencies": {
     "@aws-sdk/client-apigatewaymanagementapi": "^3.750.0",
