@@ -1,0 +1,159 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import NetInfo from '@react-native-community/netinfo';
+import { clearSecureSession, loadSecureSession, saveSecureSession } from '../auth/session';
+import { expoSqlExecutor } from '../database/expoSqliteAdapter';
+import { OfflineStore } from '../database/offlineStore';
+import { mobileApiRequest } from '../services/apiClient';
+import { connectMobileRealtime } from '../services/wsClient';
+import { syncOutboxForUser, type SyncRunSummary } from '../sync/syncEngine';
+import type { UserProfile } from '../types/domain';
+
+interface MobileAuthContextValue {
+  user: UserProfile | null;
+  idToken: string | null;
+  isOnline: boolean;
+  lastSyncedAt: string | null;
+  loading: boolean;
+  store: OfflineStore;
+  signInWithTokens: (tokens: {
+    idToken: string;
+    refreshToken?: string;
+  }) => Promise<UserProfile>;
+  triggerSync: () => Promise<SyncRunSummary | null>;
+  logout: () => Promise<void>;
+}
+
+const MobileAuthContext = createContext<MobileAuthContextValue | null>(null);
+const storeInstance = new OfflineStore(expoSqlExecutor);
+
+export function MobileAuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [idToken, setIdToken] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState(true);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const unsub = NetInfo.addEventListener((state) => {
+      setIsOnline(Boolean(state.isConnected));
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        await storeInstance.migrate();
+        const stored = await loadSecureSession();
+        if (!active || !stored) {
+          if (active) setLoading(false);
+          return;
+        }
+        setIdToken(stored.idToken);
+        setLastSyncedAt(await storeInstance.getLastSyncedAt(stored.actorUserId));
+        try {
+          const me = await mobileApiRequest<UserProfile>('/auth/me', { token: stored.idToken });
+          if (active) setUser(me.data);
+        } catch {
+          // Offline fallback retains authenticated actorId for cached view
+          if (active) {
+            setUser({
+              userId: stored.actorUserId,
+              email: 'offline-session',
+              fullName: 'Cached User',
+              role: 'STUDENT',
+              status: 'ACTIVE'
+            });
+          }
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const triggerSync = useCallback(async (): Promise<SyncRunSummary | null> => {
+    if (!idToken || !user || !isOnline) {
+      return null;
+    }
+    const summary = await syncOutboxForUser({
+      actorUserId: user.userId,
+      idToken,
+      store: storeInstance
+    });
+    const nowIso = new Date().toISOString();
+    await storeInstance.setLastSyncedAt(user.userId, nowIso);
+    setLastSyncedAt(nowIso);
+    return summary;
+  }, [idToken, user, isOnline]);
+
+  useEffect(() => {
+    if (isOnline && idToken && user) {
+      void triggerSync();
+    }
+  }, [isOnline, idToken, user, triggerSync]);
+
+  useEffect(() => {
+    if (!idToken || !user) return;
+    return connectMobileRealtime(idToken, () => {
+      void triggerSync();
+    });
+  }, [idToken, user, triggerSync]);
+
+  const signInWithTokens = useCallback(
+    async (tokens: { idToken: string; refreshToken?: string }) => {
+      const me = await mobileApiRequest<UserProfile>('/auth/me', { token: tokens.idToken });
+      await saveSecureSession({
+        idToken: tokens.idToken,
+        actorUserId: me.data.userId,
+        ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {})
+      });
+      setIdToken(tokens.idToken);
+      setUser(me.data);
+      setLastSyncedAt(await storeInstance.getLastSyncedAt(me.data.userId));
+      return me.data;
+    },
+    []
+  );
+
+  const logout = useCallback(async () => {
+    const actorId = user?.userId;
+    await clearSecureSession();
+    if (actorId) {
+      await storeInstance.clearUserPartition(actorId);
+    }
+    setIdToken(null);
+    setUser(null);
+    setLastSyncedAt(null);
+  }, [user]);
+
+  return (
+    <MobileAuthContext.Provider
+      value={{
+        user,
+        idToken,
+        isOnline,
+        lastSyncedAt,
+        loading,
+        store: storeInstance,
+        signInWithTokens,
+        triggerSync,
+        logout
+      }}
+    >
+      {children}
+    </MobileAuthContext.Provider>
+  );
+}
+
+export function useMobileAuth(): MobileAuthContextValue {
+  const ctx = useContext(MobileAuthContext);
+  if (!ctx) {
+    throw new Error('useMobileAuth must be used inside MobileAuthProvider');
+  }
+  return ctx;
+}
