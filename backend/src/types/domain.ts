@@ -31,6 +31,7 @@ export interface UserProfile {
   cgpa?: number;
   graduationYear?: number;
   companyName?: string;
+  isSynthetic?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -56,4 +57,113 @@ export interface AuditEvent {
   requestId: string;
   outcome: AuditOutcome;
   diff?: Record<string, unknown>;
+}
+
+export type DriveStatus = 'DRAFT' | 'PUBLISHED' | 'PAUSED' | 'CLOSED' | 'ARCHIVED';
+
+export interface DriveEligibility {
+  minCgpa: number;
+  allowedDepartments: string[];
+  graduationYear?: number | undefined;
+}
+
+export interface PlacementDrive {
+  driveId: string;
+  companyName: string;
+  companyNameLower: string;
+  roleTitle: string;
+  description: string;
+  eligibility: DriveEligibility;
+  packageRangeLpa?: { min: number; max: number };
+  locations: string[];
+  requiredDocuments: string[];
+  assignedRecruiterIds: string[];
+  openAt: string;
+  closeAt: string;
+  status: DriveStatus;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  isSynthetic?: boolean;
+}
+
+export type ApplicationStatus =
+  | 'APPLIED'
+  | 'UNDER_REVIEW'
+  | 'SHORTLISTED'
+  | 'INTERVIEW_SCHEDULED'
+  | 'SELECTED'
+  | 'OFFERED'
+  | 'REJECTED'
+  | 'WITHDRAWN';
+
+export interface Application {
+  applicationId: string;
+  driveId: string;
+  studentId: string;
+  studentEmail: string;
+  studentName: string;
+  studentDepartment?: string | undefined;
+  studentCgpa?: number | undefined;
+  status: ApplicationStatus;
+  resumeDocId?: string | undefined;
+  coverNote?: string | undefined;
+  createdAt: string;
+  updatedAt: string;
+  isSynthetic?: boolean | undefined;
+}
+
+export type InterviewMode = 'ONLINE' | 'IN_PERSON';
+export type InterviewOutcome = 'SCHEDULED' | 'PASSED' | 'FAILED' | 'NO_SHOW';
+
+export interface InterviewRound {
+  roundId: string;
+  applicationId: string;
+  driveId: string;
+  roundNumber: number;
+  title: string;
+  scheduledAt: string;
+  mode: InterviewMode;
+  meetingLinkOrVenue?: string;
+  outcome: InterviewOutcome;
+  feedback?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OfferRecord {
+  applicationId: string;
+  driveId: string;
+  studentId: string;
+  packageLpa: number;
+  joiningDate: string;
+  offerDocId?: string;
+  notes?: string;
+  issuedBy: string;
+  issuedAt: string;
+}
+
+export interface NotificationItem {
+  notificationId: string;
+  userId: string;
+  type: string;
+  title: string;
+  message: string;
+  entityType: string;
+  entityId: string;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface DashboardSummary {
+  totalDrives: number;
+  publishedDrives: number;
+  statusCounts: Record<ApplicationStatus, number>;
+}
+
+export interface DailyMetric {
+  date: string;
+  drivesCreated: number;
+  applicationsSubmitted: number;
 }
