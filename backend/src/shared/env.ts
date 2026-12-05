@@ -1,0 +1,41 @@
+import { z } from 'zod';
+
+const envSchema = z.object({
+  APP_ENV: z.enum(['dev', 'staging', 'prod', 'test']).default('dev'),
+  AWS_REGION: z.string().min(1),
+  DYNAMODB_TABLE_NAME: z.string().min(1),
+  COGNITO_USER_POOL_ID: z.string().min(1),
+  COGNITO_CLIENT_ID: z.string().min(1),
+  ALLOWED_WEB_ORIGINS: z
+    .string()
+    .default('http://localhost:3000')
+    .transform((raw) =>
+      raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    ),
+  CURSOR_SIGNING_SALT: z.string().min(8).default('placetrack-default-cursor-salt')
+});
+
+export type AppEnv = z.infer<typeof envSchema>;
+
+let cachedEnv: AppEnv | null = null;
+
+/**
+ * Validates and caches required Lambda environment variables on cold start.
+ */
+export function getEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
+  if (cachedEnv && source === process.env) {
+    return cachedEnv;
+  }
+  const parsed = envSchema.parse(source);
+  if (source === process.env) {
+    cachedEnv = parsed;
+  }
+  return parsed;
+}
+
+export function resetEnvCache(): void {
+  cachedEnv = null;
+}
