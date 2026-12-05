@@ -1,7 +1,7 @@
 {
   "AWSTemplateFormatVersion": "2010-09-09",
   "Transform": "AWS::Serverless-2016-10-31",
-  "Description": "PlaceTrack (Campus Placement Tracker SaaS - Problem A) serverless backend infrastructure skeleton. No EC2.",
+  "Description": "PlaceTrack (Campus Placement Tracker SaaS - Problem A) serverless backend infrastructure. No EC2.",
   "Parameters": {
     "Environment": {
       "Type": "String",
@@ -19,6 +19,11 @@
       "Default": "noreply@example.com",
       "Description": "Verified Amazon SES sender email address for Cognito Email OTP and notifications."
     },
+    "SesEmailIdentityArn": {
+      "Type": "String",
+      "Default": "",
+      "Description": "Optional ARN of a verified SES email/domain identity. Required in AWS when enabling Cognito DEVELOPER email mode for live EMAIL_OTP."
+    },
     "TableSuffix": {
       "Type": "String",
       "Default": "data",
@@ -33,6 +38,24 @@
       "Type": "String",
       "Default": "",
       "Description": "Optional AWS Secrets Manager ARN for Razorpay test-mode credentials."
+    },
+    "CursorSigningSalt": {
+      "Type": "String",
+      "NoEcho": true,
+      "Default": "placetrack-dev-cursor-salt-change-me",
+      "Description": "HMAC salt used to sign opaque DynamoDB pagination cursors."
+    }
+  },
+  "Conditions": {
+    "HasSesIdentity": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            { "Ref": "SesEmailIdentityArn" },
+            ""
+          ]
+        }
+      ]
     }
   },
   "Globals": {
@@ -45,7 +68,12 @@
       "Environment": {
         "Variables": {
           "NODE_OPTIONS": "--enable-source-maps",
-          "APP_ENV": { "Ref": "Environment" }
+          "APP_ENV": { "Ref": "Environment" },
+          "DYNAMODB_TABLE_NAME": { "Ref": "PlaceTrackTable" },
+          "COGNITO_USER_POOL_ID": { "Ref": "PlaceTrackUserPool" },
+          "COGNITO_CLIENT_ID": { "Ref": "PlaceTrackUserPoolClient" },
+          "ALLOWED_WEB_ORIGINS": { "Ref": "AllowedWebOrigins" },
+          "CURSOR_SIGNING_SALT": { "Ref": "CursorSigningSalt" }
         }
       }
     }
@@ -59,6 +87,401 @@
         },
         "RetentionInDays": 14
       }
+    },
+    "PlaceTrackTable": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "TableName": {
+          "Fn::Sub": "placetrack-${Environment}-${TableSuffix}"
+        },
+        "BillingMode": "PAY_PER_REQUEST",
+        "PointInTimeRecoverySpecification": {
+          "PointInTimeRecoveryEnabled": true
+        },
+        "SSESpecification": {
+          "SSEEnabled": true
+        },
+        "TimeToLiveSpecification": {
+          "AttributeName": "ttl",
+          "Enabled": true
+        },
+        "AttributeDefinitions": [
+          { "AttributeName": "PK", "AttributeType": "S" },
+          { "AttributeName": "SK", "AttributeType": "S" },
+          { "AttributeName": "GSI1PK", "AttributeType": "S" },
+          { "AttributeName": "GSI1SK", "AttributeType": "S" },
+          { "AttributeName": "GSI2PK", "AttributeType": "S" },
+          { "AttributeName": "GSI2SK", "AttributeType": "S" },
+          { "AttributeName": "GSI3PK", "AttributeType": "S" },
+          { "AttributeName": "GSI3SK", "AttributeType": "S" }
+        ],
+        "KeySchema": [
+          { "AttributeName": "PK", "KeyType": "HASH" },
+          { "AttributeName": "SK", "KeyType": "RANGE" }
+        ],
+        "GlobalSecondaryIndexes": [
+          {
+            "IndexName": "GSI1",
+            "KeySchema": [
+              { "AttributeName": "GSI1PK", "KeyType": "HASH" },
+              { "AttributeName": "GSI1SK", "KeyType": "RANGE" }
+            ],
+            "Projection": { "ProjectionType": "ALL" }
+          },
+          {
+            "IndexName": "GSI2",
+            "KeySchema": [
+              { "AttributeName": "GSI2PK", "KeyType": "HASH" },
+              { "AttributeName": "GSI2SK", "KeyType": "RANGE" }
+            ],
+            "Projection": { "ProjectionType": "ALL" }
+          },
+          {
+            "IndexName": "GSI3",
+            "KeySchema": [
+              { "AttributeName": "GSI3PK", "KeyType": "HASH" },
+              { "AttributeName": "GSI3SK", "KeyType": "RANGE" }
+            ],
+            "Projection": { "ProjectionType": "ALL" }
+          }
+        ]
+      }
+    },
+    "PlaceTrackUserPool": {
+      "Type": "AWS::Cognito::UserPool",
+      "Properties": {
+        "UserPoolName": {
+          "Fn::Sub": "placetrack-${Environment}-users"
+        },
+        "UserPoolTier": "ESSENTIALS",
+        "UsernameAttributes": ["email"],
+        "AutoVerifiedAttributes": ["email"],
+        "Policies": {
+          "SignInPolicy": {
+            "AllowedFirstAuthFactors": ["EMAIL_OTP", "PASSWORD"]
+          }
+        },
+        "EmailConfiguration": {
+          "Fn::If": [
+            "HasSesIdentity",
+            {
+              "EmailSendingAccount": "DEVELOPER",
+              "From": { "Ref": "SesSenderEmail" },
+              "SourceArn": { "Ref": "SesEmailIdentityArn" }
+            },
+            {
+              "EmailSendingAccount": "COGNITO_DEFAULT"
+            }
+          ]
+        },
+        "Schema": [
+          {
+            "Name": "email",
+            "AttributeDataType": "String",
+            "Required": true,
+            "Mutable": true
+          },
+          {
+            "Name": "name",
+            "AttributeDataType": "String",
+            "Required": false,
+            "Mutable": true
+          }
+        ]
+      }
+    },
+    "PlaceTrackUserPoolClient": {
+      "Type": "AWS::Cognito::UserPoolClient",
+      "Properties": {
+        "ClientName": {
+          "Fn::Sub": "placetrack-${Environment}-client"
+        },
+        "UserPoolId": { "Ref": "PlaceTrackUserPool" },
+        "GenerateSecret": false,
+        "PreventUserExistenceErrors": "ENABLED",
+        "ExplicitAuthFlows": [
+          "ALLOW_USER_AUTH",
+          "ALLOW_REFRESH_TOKEN_AUTH",
+          "ALLOW_USER_SRP_AUTH"
+        ]
+      }
+    },
+    "TpoUserPoolGroup": {
+      "Type": "AWS::Cognito::UserPoolGroup",
+      "Properties": {
+        "GroupName": "TPO",
+        "Description": "Training and Placement Officer administrators",
+        "UserPoolId": { "Ref": "PlaceTrackUserPool" },
+        "Precedence": 1
+      }
+    },
+    "RecruiterUserPoolGroup": {
+      "Type": "AWS::Cognito::UserPoolGroup",
+      "Properties": {
+        "GroupName": "RECRUITER",
+        "Description": "Assigned company recruiters",
+        "UserPoolId": { "Ref": "PlaceTrackUserPool" },
+        "Precedence": 2
+      }
+    },
+    "StudentUserPoolGroup": {
+      "Type": "AWS::Cognito::UserPoolGroup",
+      "Properties": {
+        "GroupName": "STUDENT",
+        "Description": "Campus placement student applicants",
+        "UserPoolId": { "Ref": "PlaceTrackUserPool" },
+        "Precedence": 3
+      }
+    },
+    "PlaceTrackHttpApi": {
+      "Type": "AWS::Serverless::HttpApi",
+      "Properties": {
+        "StageName": "$default",
+        "CorsConfiguration": {
+          "AllowOrigins": {
+            "Fn::Split": [",", { "Ref": "AllowedWebOrigins" }]
+          },
+          "AllowMethods": ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+          "AllowHeaders": ["Authorization", "Content-Type"]
+        },
+        "DefaultRouteSettings": {
+          "ThrottlingBurstLimit": 50,
+          "ThrottlingRateLimit": 25
+        },
+        "Auth": {
+          "DefaultAuthorizer": "CognitoJwtAuthorizer",
+          "Authorizers": {
+            "CognitoJwtAuthorizer": {
+              "IdentitySource": "$request.header.Authorization",
+              "JwtConfiguration": {
+                "issuer": {
+                  "Fn::Sub": "https://cognito-idp.${AWS::Region}.amazonaws.com/${PlaceTrackUserPool}"
+                },
+                "audience": [{ "Ref": "PlaceTrackUserPoolClient" }]
+              }
+            }
+          }
+        }
+      }
+    },
+    "HealthFunction": {
+      "Type": "AWS::Serverless::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "placetrack-${Environment}-health"
+        },
+        "CodeUri": "../backend",
+        "Handler": "health.handler",
+        "Events": {
+          "HealthGet": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/health",
+              "Method": "GET",
+              "Auth": { "Authorizer": "NONE" }
+            }
+          }
+        }
+      },
+      "Metadata": {
+        "BuildMethod": "esbuild",
+        "BuildProperties": {
+          "Minify": true,
+          "Target": "es2022",
+          "Format": "cjs",
+          "Sourcemap": true,
+          "EntryPoints": ["src/handlers/health.ts"]
+        }
+      }
+    },
+    "AuthFunction": {
+      "Type": "AWS::Serverless::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "placetrack-${Environment}-auth"
+        },
+        "CodeUri": "../backend",
+        "Handler": "auth.handler",
+        "Policies": [
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "dynamodb:GetItem",
+                  "dynamodb:PutItem",
+                  "dynamodb:Query"
+                ],
+                "Resource": [
+                  { "Fn::GetAtt": ["PlaceTrackTable", "Arn"] },
+                  { "Fn::Sub": "${PlaceTrackTable.Arn}/index/GSI1" }
+                ]
+              }
+            ]
+          }
+        ],
+        "Events": {
+          "AuthSignup": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/auth/signup",
+              "Method": "POST",
+              "Auth": { "Authorizer": "NONE" }
+            }
+          },
+          "AuthConfirmOtp": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/auth/confirm-otp",
+              "Method": "POST",
+              "Auth": { "Authorizer": "NONE" }
+            }
+          },
+          "AuthResendOtp": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/auth/resend-otp",
+              "Method": "POST",
+              "Auth": { "Authorizer": "NONE" }
+            }
+          },
+          "AuthLoginStart": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/auth/login/start",
+              "Method": "POST",
+              "Auth": { "Authorizer": "NONE" }
+            }
+          },
+          "AuthLoginVerify": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/auth/login/verify",
+              "Method": "POST",
+              "Auth": { "Authorizer": "NONE" }
+            }
+          },
+          "AuthRefresh": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/auth/refresh",
+              "Method": "POST",
+              "Auth": { "Authorizer": "NONE" }
+            }
+          },
+          "AuthMe": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/auth/me",
+              "Method": "GET"
+            }
+          }
+        }
+      },
+      "Metadata": {
+        "BuildMethod": "esbuild",
+        "BuildProperties": {
+          "Minify": true,
+          "Target": "es2022",
+          "Format": "cjs",
+          "Sourcemap": true,
+          "EntryPoints": ["src/handlers/auth.ts"]
+        }
+      }
+    },
+    "UsersFunction": {
+      "Type": "AWS::Serverless::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "placetrack-${Environment}-users"
+        },
+        "CodeUri": "../backend",
+        "Handler": "users.handler",
+        "Policies": [
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "dynamodb:GetItem",
+                  "dynamodb:PutItem",
+                  "dynamodb:UpdateItem",
+                  "dynamodb:Query"
+                ],
+                "Resource": [
+                  { "Fn::GetAtt": ["PlaceTrackTable", "Arn"] },
+                  { "Fn::Sub": "${PlaceTrackTable.Arn}/index/GSI1" },
+                  { "Fn::Sub": "${PlaceTrackTable.Arn}/index/GSI3" }
+                ]
+              },
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "cognito-idp:AdminCreateUser",
+                  "cognito-idp:AdminAddUserToGroup"
+                ],
+                "Resource": [
+                  { "Fn::GetAtt": ["PlaceTrackUserPool", "Arn"] }
+                ]
+              }
+            ]
+          }
+        ],
+        "Events": {
+          "UsersMeGet": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/users/me",
+              "Method": "GET"
+            }
+          },
+          "UsersMePatch": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/users/me",
+              "Method": "PATCH"
+            }
+          },
+          "UsersProvision": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/users/provision",
+              "Method": "POST"
+            }
+          },
+          "AuditGet": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/audit",
+              "Method": "GET"
+            }
+          }
+        }
+      },
+      "Metadata": {
+        "BuildMethod": "esbuild",
+        "BuildProperties": {
+          "Minify": true,
+          "Target": "es2022",
+          "Format": "cjs",
+          "Sourcemap": true,
+          "EntryPoints": ["src/handlers/users.ts"]
+        }
+      }
     }
   },
   "Outputs": {
@@ -69,6 +492,24 @@
     "PlatformLogGroupName": {
       "Description": "CloudWatch LogGroup name for PlaceTrack platform baseline.",
       "Value": { "Ref": "PlaceTrackAuditLogGroup" }
+    },
+    "ApiBaseUrl": {
+      "Description": "Base URL for PlaceTrack HTTP API (append /api/v1).",
+      "Value": {
+        "Fn::Sub": "https://${PlaceTrackHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+      }
+    },
+    "TableName": {
+      "Description": "DynamoDB single-table name.",
+      "Value": { "Ref": "PlaceTrackTable" }
+    },
+    "UserPoolId": {
+      "Description": "Amazon Cognito User Pool ID.",
+      "Value": { "Ref": "PlaceTrackUserPool" }
+    },
+    "UserPoolClientId": {
+      "Description": "Amazon Cognito App Client ID.",
+      "Value": { "Ref": "PlaceTrackUserPoolClient" }
     }
   }
 }
