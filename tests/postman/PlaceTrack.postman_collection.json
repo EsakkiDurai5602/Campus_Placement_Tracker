@@ -1,0 +1,40 @@
+{
+  "info": {
+    "_postman_id": "a7f1b900-0001-4000-8000-000000000001",
+    "name": "PlaceTrack API Collection (v1)",
+    "description": "Mandatory Postman collection for PlaceTrack (Campus Placement Tracker SaaS - Problem A). Synchronized per milestone.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3001/api/v1"
+    },
+    {
+      "key": "studentToken",
+      "value": ""
+    },
+    {
+      "key": "recruiterToken",
+      "value": ""
+    },
+    {
+      "key": "tpoToken",
+      "value": ""
+    },
+    {
+      "key": "driveId",
+      "value": ""
+    },
+    {
+      "key": "applicationId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "00 - Health & Platform",
+      "item": []
+    }
+  ]
+}

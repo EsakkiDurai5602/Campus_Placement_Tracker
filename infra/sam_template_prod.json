@@ -1,0 +1,74 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Transform": "AWS::Serverless-2016-10-31",
+  "Description": "PlaceTrack (Campus Placement Tracker SaaS - Problem A) serverless backend infrastructure skeleton. No EC2.",
+  "Parameters": {
+    "Environment": {
+      "Type": "String",
+      "Default": "dev",
+      "AllowedValues": ["dev", "staging", "prod"],
+      "Description": "Deployment environment suffix."
+    },
+    "AllowedWebOrigins": {
+      "Type": "String",
+      "Default": "http://localhost:3000",
+      "Description": "Comma-separated allowed web origins for API Gateway and S3 CORS."
+    },
+    "SesSenderEmail": {
+      "Type": "String",
+      "Default": "noreply@example.com",
+      "Description": "Verified Amazon SES sender email address for Cognito Email OTP and notifications."
+    },
+    "TableSuffix": {
+      "Type": "String",
+      "Default": "data",
+      "Description": "Suffix for the DynamoDB single table name."
+    },
+    "BucketSuffix": {
+      "Type": "String",
+      "Default": "documents",
+      "Description": "Suffix for the private S3 documents bucket."
+    },
+    "PaymentSecretArn": {
+      "Type": "String",
+      "Default": "",
+      "Description": "Optional AWS Secrets Manager ARN for Razorpay test-mode credentials."
+    }
+  },
+  "Globals": {
+    "Function": {
+      "Runtime": "nodejs22.x",
+      "Architectures": ["arm64"],
+      "MemorySize": 256,
+      "Timeout": 15,
+      "Tracing": "Active",
+      "Environment": {
+        "Variables": {
+          "NODE_OPTIONS": "--enable-source-maps",
+          "APP_ENV": { "Ref": "Environment" }
+        }
+      }
+    }
+  },
+  "Resources": {
+    "PlaceTrackAuditLogGroup": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/placetrack/${Environment}/platform"
+        },
+        "RetentionInDays": 14
+      }
+    }
+  },
+  "Outputs": {
+    "EnvironmentName": {
+      "Description": "Active deployment environment.",
+      "Value": { "Ref": "Environment" }
+    },
+    "PlatformLogGroupName": {
+      "Description": "CloudWatch LogGroup name for PlaceTrack platform baseline.",
+      "Value": { "Ref": "PlaceTrackAuditLogGroup" }
+    }
+  }
+}
