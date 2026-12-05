@@ -56,6 +56,16 @@
           ]
         }
       ]
+    },
+    "HasPaymentSecret": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            { "Ref": "PaymentSecretArn" },
+            ""
+          ]
+        }
+      ]
     }
   },
   "Globals": {
@@ -74,7 +84,9 @@
           "COGNITO_CLIENT_ID": { "Ref": "PlaceTrackUserPoolClient" },
           "ALLOWED_WEB_ORIGINS": { "Ref": "AllowedWebOrigins" },
           "CURSOR_SIGNING_SALT": { "Ref": "CursorSigningSalt" },
-          "SES_SENDER_EMAIL": { "Ref": "SesSenderEmail" }
+          "SES_SENDER_EMAIL": { "Ref": "SesSenderEmail" },
+          "DOCUMENTS_BUCKET_NAME": { "Ref": "PlaceTrackDocumentsBucket" },
+          "PAYMENT_SECRET_ARN": { "Ref": "PaymentSecretArn" }
         }
       }
     }
@@ -87,6 +99,59 @@
           "Fn::Sub": "/aws/placetrack/${Environment}/platform"
         },
         "RetentionInDays": 14
+      }
+    },
+    "PlaceTrackDocumentsBucket": {
+      "Type": "AWS::S3::Bucket",
+      "Properties": {
+        "BucketName": {
+          "Fn::Sub": "placetrack-${Environment}-${BucketSuffix}-${AWS::AccountId}"
+        },
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true
+        },
+        "OwnershipControls": {
+          "Rules": [
+            {
+              "ObjectOwnership": "BucketOwnerEnforced"
+            }
+          ]
+        },
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "ServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256"
+              }
+            }
+          ]
+        },
+        "CorsConfiguration": {
+          "CorsRules": [
+            {
+              "AllowedOrigins": {
+                "Fn::Split": [",", { "Ref": "AllowedWebOrigins" }]
+              },
+              "AllowedMethods": ["GET", "PUT", "HEAD"],
+              "AllowedHeaders": ["Content-Type", "x-amz-*"],
+              "MaxAge": 300
+            }
+          ]
+        },
+        "LifecycleConfiguration": {
+          "Rules": [
+            {
+              "Id": "AbortIncompleteMultipartUploads",
+              "Status": "Enabled",
+              "AbortIncompleteMultipartUpload": {
+                "DaysAfterInitiation": 1
+              }
+            }
+          ]
+        }
       }
     },
     "PlaceTrackTable": {
@@ -965,6 +1030,175 @@
           "EntryPoints": ["src/handlers/dashboard.ts"]
         }
       }
+    },
+    "DocumentsFunction": {
+      "Type": "AWS::Serverless::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "placetrack-${Environment}-documents"
+        },
+        "CodeUri": "../backend",
+        "Handler": "documents.handler",
+        "MemorySize": 512,
+        "Timeout": 20,
+        "Policies": [
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "dynamodb:GetItem",
+                  "dynamodb:PutItem",
+                  "dynamodb:UpdateItem"
+                ],
+                "Resource": [
+                  { "Fn::GetAtt": ["PlaceTrackTable", "Arn"] }
+                ]
+              },
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "s3:PutObject",
+                  "s3:GetObject",
+                  "s3:HeadObject"
+                ],
+                "Resource": [
+                  { "Fn::Sub": "${PlaceTrackDocumentsBucket.Arn}/*" }
+                ]
+              }
+            ]
+          }
+        ],
+        "Events": {
+          "DocumentsMulterUpload": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/documents/upload",
+              "Method": "POST"
+            }
+          },
+          "DocumentsUploadUrl": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/documents/upload-url",
+              "Method": "POST"
+            }
+          },
+          "DocumentsComplete": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/documents/{documentId}/complete",
+              "Method": "POST"
+            }
+          },
+          "DocumentsDownloadUrl": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/documents/{documentId}/download-url",
+              "Method": "POST"
+            }
+          }
+        }
+      },
+      "Metadata": {
+        "BuildMethod": "esbuild",
+        "BuildProperties": {
+          "Minify": true,
+          "Target": "es2022",
+          "Format": "cjs",
+          "Sourcemap": true,
+          "EntryPoints": ["src/handlers/documents.ts"]
+        }
+      }
+    },
+    "PaymentsFunction": {
+      "Type": "AWS::Serverless::Function",
+      "Properties": {
+        "FunctionName": {
+          "Fn::Sub": "placetrack-${Environment}-payments"
+        },
+        "CodeUri": "../backend",
+        "Handler": "payments.handler",
+        "Policies": [
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "dynamodb:GetItem",
+                  "dynamodb:PutItem",
+                  "dynamodb:UpdateItem"
+                ],
+                "Resource": [
+                  { "Fn::GetAtt": ["PlaceTrackTable", "Arn"] }
+                ]
+              },
+              {
+                "Fn::If": [
+                  "HasPaymentSecret",
+                  {
+                    "Effect": "Allow",
+                    "Action": ["secretsmanager:GetSecretValue"],
+                    "Resource": [{ "Ref": "PaymentSecretArn" }]
+                  },
+                  { "Ref": "AWS::NoValue" }
+                ]
+              }
+            ]
+          }
+        ],
+        "Events": {
+          "PaymentsCreateOrder": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/payments/orders",
+              "Method": "POST"
+            }
+          },
+          "PaymentsVerify": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/payments/verify",
+              "Method": "POST"
+            }
+          },
+          "PaymentsRefund": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/payments/refunds",
+              "Method": "POST"
+            }
+          },
+          "PaymentsWebhook": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/payments/webhook",
+              "Method": "POST",
+              "Auth": { "Authorizer": "NONE" }
+            }
+          }
+        }
+      },
+      "Metadata": {
+        "BuildMethod": "esbuild",
+        "BuildProperties": {
+          "Minify": true,
+          "Target": "es2022",
+          "Format": "cjs",
+          "Sourcemap": true,
+          "EntryPoints": ["src/handlers/payments.ts"]
+        }
+      }
     }
   },
   "Outputs": {
@@ -991,6 +1225,10 @@
     "TableName": {
       "Description": "DynamoDB single-table name.",
       "Value": { "Ref": "PlaceTrackTable" }
+    },
+    "DocumentsBucketName": {
+      "Description": "Private S3 documents bucket name.",
+      "Value": { "Ref": "PlaceTrackDocumentsBucket" }
     },
     "UserPoolId": {
       "Description": "Amazon Cognito User Pool ID.",

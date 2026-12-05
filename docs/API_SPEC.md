@@ -53,6 +53,16 @@ WebSocket URL: `<WS_BASE_URL>` (Amazon API Gateway WebSocket API)
 
 ---
 
-## Remaining Route Families (Milestone 4)
-- **Documents**: `POST /documents/upload` (Lambda-compatible Multer 5 MB path), `POST /documents/upload-url`, `POST /documents/{documentId}/complete`, `POST /documents/{documentId}/download-url`
-- **Payments (Test Mode Only)**: `POST /payments/orders`, `POST /payments/verify`, `POST /payments/refunds`, `POST /payments/webhook`
+## Implemented Routes (Milestone 4 Additions)
+
+### 7. Private S3 Documents (`DocumentsFunction`)
+- **`POST /api/v1/documents/upload`** — Authenticated (`document:upload`). Lambda-compatible **Multer** (`memoryStorage`, max 5 MB, 1 file) route. Validates extension, MIME type, and leading magic bytes (`%PDF-`, JPEG, PNG), uploads to private S3 (`AES256`), records S3 key + SHA-256 in DynamoDB + audit event (`201`).
+- **`POST /api/v1/documents/upload-url`** — Authenticated (`document:upload`). Issues 60-second pre-signed S3 `PUT` URL (`201`).
+- **`POST /api/v1/documents/{documentId}/complete`** — Owner or `TPO`. Runs S3 `HeadObject` to verify actual object size and content type (`200`).
+- **`POST /api/v1/documents/{documentId}/download-url`** — Owner, `TPO`, or assigned `RECRUITER` (via related application's drive). Returns 60-second pre-signed S3 `GET` URL (`200`).
+
+### 8. Razorpay Test-Mode Payments (`PaymentsFunction`)
+- **`POST /api/v1/payments/orders`** — Authenticated (`payment:manage`). Creates a Razorpay **test-mode** order (`rzp_test_*` enforced) via Secrets Manager credentials with optional `Idempotency-Key` (`201`). Never returns `keySecret`.
+- **`POST /api/v1/payments/verify`** — Verifies `HMAC-SHA256(orderId + "|" + paymentId, keySecret)` using `timingSafeEqual` and checks amount/currency match (`200` `PAID`, or `401` `FAILED` on invalid signature).
+- **`POST /api/v1/payments/refunds`** — Initiates Razorpay test-mode refund on a `PAID` order (`200` `REFUNDED` / `REFUND_PENDING`).
+- **`POST /api/v1/payments/webhook`** — Public webhook verified strictly via raw-body `X-Razorpay-Signature` HMAC (`401` on tamper) and atomic event-ID idempotency claim (`200`).

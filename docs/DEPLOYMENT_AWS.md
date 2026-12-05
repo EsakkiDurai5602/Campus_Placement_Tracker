@@ -45,6 +45,18 @@ Cognito's native `EMAIL_OTP` passwordless sign-in requires a verified **Amazon S
 ### Step C: Set a Billing Alarm (Recommended)
 1. Open **AWS Billing and Cost Management -> Budgets -> Create a budget** (Zero-spend or ₹500 / \$5 monthly alert).
 
+### Step D: Optional Razorpay Test-Mode Secret (AWS Secrets Manager)
+1. Log in to **Razorpay Dashboard -> Switch to Test Mode -> Account & Settings -> API Keys** and generate **Test Keys** (`rzp_test_...`). Never use live keys.
+2. In **AWS Console (`ap-south-1`) -> Secrets Manager -> Store a new secret -> Other type of secret (Plaintext)**:
+   ```json
+   {
+     "keyId": "rzp_test_REPLACE",
+     "keySecret": "REPLACE_TEST_SECRET",
+     "webhookSecret": "REPLACE_TEST_WEBHOOK_SECRET"
+   }
+   ```
+3. Name it `placetrack/dev/razorpay-test` and copy its **Secret ARN** into `PaymentSecretArn` when running `sam deploy`.
+
 ---
 
 ## 3. Validate & Build Locally (Safe — No AWS Charges)

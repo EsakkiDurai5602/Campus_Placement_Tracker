@@ -15,7 +15,9 @@
     { "key": "driveId", "value": "" },
     { "key": "applicationId", "value": "" },
     { "key": "roundId", "value": "" },
-    { "key": "notificationId", "value": "" }
+    { "key": "notificationId", "value": "" },
+    { "key": "documentId", "value": "" },
+    { "key": "paymentOrderId", "value": "" }
   ],
   "item": [
     {
@@ -271,6 +273,92 @@
           "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }], "url": "{{baseUrl}}/audit?limit=25" }
         },
         { "name": "TPO Lists Audit Logs (200)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{tpoToken}}" }], "url": "{{baseUrl}}/audit?limit=25" } }
+      ]
+    },
+    {
+      "name": "06 - Private S3 Documents (Multer 5MB & Pre-Signed)",
+      "item": [
+        {
+          "name": "Upload Resume via Multer (5MB Max, PDF/JPG/PNG)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) { pm.collectionVariables.set('documentId', pm.response.json().data.documentId); }"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "purpose", "value": "RESUME", "type": "text" },
+                { "key": "file", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{baseUrl}}/documents/upload"
+          }
+        },
+        {
+          "name": "Request Pre-Signed Upload URL (201)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) { pm.collectionVariables.set('documentId', pm.response.json().data.document.documentId); }"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"filename\": \"resume.pdf\",\n  \"contentType\": \"application/pdf\",\n  \"sizeBytes\": 2048,\n  \"purpose\": \"RESUME\",\n  \"relatedEntityId\": \"{{applicationId}}\"\n}" },
+            "url": "{{baseUrl}}/documents/upload-url"
+          }
+        },
+        {
+          "name": "Complete Pre-Signed Upload (HeadObject Verify)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{}" },
+            "url": "{{baseUrl}}/documents/{{documentId}}/complete"
+          }
+        },
+        {
+          "name": "Get Short-Lived Pre-Signed Download URL",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+            "url": "{{baseUrl}}/documents/{{documentId}}/download-url"
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 - Razorpay Test-Mode Payments",
+      "item": [
+        {
+          "name": "Create Test Order (201)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) { pm.collectionVariables.set('paymentOrderId', pm.response.json().data.orderId); }"] } }],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "demo-order-1" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"amountPaise\": 10000,\n  \"currency\": \"INR\",\n  \"purpose\": \"MOCK_PORTAL_VERIFICATION_DEPOSIT\"\n}" },
+            "url": "{{baseUrl}}/payments/orders"
+          }
+        },
+        {
+          "name": "Negative - Verify Payment With Invalid Signature (401)",
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Invalid payment signature rejected with 401', function () { pm.response.to.have.status(401); });"] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"orderId\": \"{{paymentOrderId}}\",\n  \"paymentId\": \"pay_test_invalid\",\n  \"signature\": \"00000000000000000000000000000000\",\n  \"amountPaise\": 10000,\n  \"currency\": \"INR\"\n}" },
+            "url": "{{baseUrl}}/payments/verify"
+          }
+        },
+        {
+          "name": "Refund Test Payment",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }, { "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"orderId\": \"{{paymentOrderId}}\",\n  \"reason\": \"Assessment refund test\"\n}" },
+            "url": "{{baseUrl}}/payments/refunds"
+          }
+        }
       ]
     }
   ]
