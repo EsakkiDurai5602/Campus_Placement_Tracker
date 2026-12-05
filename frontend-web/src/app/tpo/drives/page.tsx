@@ -1,0 +1,193 @@
+'use client';
+
+import React, { useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiRequest, ApiClientError } from '@/lib/api/client';
+import { createDriveFormSchema } from '@/lib/validation/forms';
+import { useAuth } from '@/features/auth/AuthContext';
+import { RoleGuard } from '@/components/RoleGuard';
+import { Button, Card, ConfirmDialog, ErrorBanner, SkeletonCard, StatusPill } from '@/components/ui/primitives';
+import type { DriveStatus, PlacementDrive } from '@/types/api';
+
+export default function TpoDrivesPage() {
+  const { idToken } = useAuth();
+  const queryClient = useQueryClient();
+  const [statusFilter, setStatusFilter] = useState<DriveStatus>('PUBLISHED');
+  const [closeTarget, setCloseTarget] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const form = useForm({
+    resolver: zodResolver(createDriveFormSchema),
+    defaultValues: {
+      minCgpa: 7.0,
+      departmentsCsv: 'CSE,ECE',
+      locationsCsv: 'Bengaluru',
+      openAt: new Date().toISOString().slice(0, 16),
+      closeAt: new Date(Date.now() + 14 * 86400_000).toISOString().slice(0, 16)
+    }
+  });
+
+  const drivesQuery = useQuery({
+    queryKey: ['drives', 'tpo', statusFilter],
+    enabled: Boolean(idToken),
+    queryFn: () => apiRequest<PlacementDrive[]>(`/drives?status=${statusFilter}&limit=25`, { token: idToken })
+  });
+
+  const createMutation = useMutation({
+    mutationFn: (values: ReturnType<typeof createDriveFormSchema.parse>) =>
+      apiRequest<PlacementDrive>('/drives', {
+        method: 'POST',
+        token: idToken,
+        body: {
+          companyName: values.companyName,
+          roleTitle: values.roleTitle,
+          description: values.description,
+          eligibility: {
+            minCgpa: values.minCgpa,
+            allowedDepartments: values.departmentsCsv.split(',').map((s) => s.trim()).filter(Boolean)
+          },
+          locations: values.locationsCsv.split(',').map((s) => s.trim()).filter(Boolean),
+          assignedRecruiterIds: values.assignedRecruitersCsv
+            ? values.assignedRecruitersCsv.split(',').map((s) => s.trim()).filter(Boolean)
+            : [],
+          openAt: new Date(values.openAt).toISOString(),
+          closeAt: new Date(values.closeAt).toISOString()
+        }
+      }),
+    onSuccess: () => {
+      form.reset();
+      setStatusFilter('DRAFT');
+      void queryClient.invalidateQueries({ queryKey: ['drives'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+    onError: (err) => setError(err instanceof ApiClientError ? err.message : 'Failed to create drive.')
+  });
+
+  const transitionMutation = useMutation({
+    mutationFn: ({ driveId, action }: { driveId: string; action: 'publish' | 'close' }) =>
+      apiRequest(`/drives/${driveId}/${action}`, { method: 'POST', token: idToken }),
+    onSuccess: () => {
+      setCloseTarget(null);
+      void queryClient.invalidateQueries({ queryKey: ['drives'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+    onError: (err) => setError(err instanceof ApiClientError ? err.message : 'Transition failed.')
+  });
+
+  return (
+    <RoleGuard allowedRoles={['TPO']}>
+      <div className="space-y-6">
+        <h1 className="text-2xl font-bold text-slate-900">Manage Placement Drives</h1>
+        {error && <ErrorBanner message={error} />}
+
+        <Card>
+          <h2 className="text-base font-semibold text-slate-900">Create New Drive (Draft)</h2>
+          <form
+            onSubmit={form.handleSubmit((vals) => {
+              setError(null);
+              createMutation.mutate(vals);
+            })}
+            className="mt-4 grid gap-4 sm:grid-cols-2"
+          >
+            <div>
+              <label htmlFor="drv-company" className="block text-xs font-medium text-slate-700">Company</label>
+              <input id="drv-company" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" {...form.register('companyName')} />
+            </div>
+            <div>
+              <label htmlFor="drv-role" className="block text-xs font-medium text-slate-700">Role Title</label>
+              <input id="drv-role" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" {...form.register('roleTitle')} />
+            </div>
+            <div className="sm:col-span-2">
+              <label htmlFor="drv-desc" className="block text-xs font-medium text-slate-700">Description</label>
+              <textarea id="drv-desc" rows={2} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" {...form.register('description')} />
+            </div>
+            <div>
+              <label htmlFor="drv-depts" className="block text-xs font-medium text-slate-700">Departments (comma-separated)</label>
+              <input id="drv-depts" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" {...form.register('departmentsCsv')} />
+            </div>
+            <div>
+              <label htmlFor="drv-locs" className="block text-xs font-medium text-slate-700">Locations</label>
+              <input id="drv-locs" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" {...form.register('locationsCsv')} />
+            </div>
+            <div>
+              <label htmlFor="drv-cgpa" className="block text-xs font-medium text-slate-700">Minimum CGPA</label>
+              <input id="drv-cgpa" type="number" step="0.1" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" {...form.register('minCgpa')} />
+            </div>
+            <div>
+              <label htmlFor="drv-recs" className="block text-xs font-medium text-slate-700">Recruiter IDs (optional)</label>
+              <input id="drv-recs" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" {...form.register('assignedRecruitersCsv')} />
+            </div>
+            <div>
+              <label htmlFor="drv-open" className="block text-xs font-medium text-slate-700">Opens At</label>
+              <input id="drv-open" type="datetime-local" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" {...form.register('openAt')} />
+            </div>
+            <div>
+              <label htmlFor="drv-close" className="block text-xs font-medium text-slate-700">Closes At</label>
+              <input id="drv-close" type="datetime-local" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" {...form.register('closeAt')} />
+            </div>
+            <div className="sm:col-span-2">
+              <Button type="submit" disabled={createMutation.isPending}>
+                {createMutation.isPending ? 'Creating...' : 'Create Draft Drive'}
+              </Button>
+            </div>
+          </form>
+        </Card>
+
+        <div className="flex flex-wrap gap-2">
+          {(['DRAFT', 'PUBLISHED', 'CLOSED'] as DriveStatus[]).map((s) => (
+            <Button
+              key={s}
+              variant={statusFilter === s ? 'primary' : 'secondary'}
+              onClick={() => setStatusFilter(s)}
+            >
+              {s}
+            </Button>
+          ))}
+        </div>
+
+        {drivesQuery.isLoading ? (
+          <SkeletonCard />
+        ) : (
+          <div className="space-y-3">
+            {(drivesQuery.data?.data ?? []).map((d) => (
+              <Card key={d.driveId} className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-semibold text-slate-900">{d.companyName} — {d.roleTitle}</h3>
+                    <StatusPill status={d.status} />
+                  </div>
+                  <p className="text-xs text-slate-500">Min CGPA {d.eligibility.minCgpa} • {d.locations.join(', ')}</p>
+                </div>
+                <div className="flex gap-2">
+                  {d.status === 'DRAFT' && (
+                    <Button onClick={() => transitionMutation.mutate({ driveId: d.driveId, action: 'publish' })}>
+                      Publish
+                    </Button>
+                  )}
+                  {d.status === 'PUBLISHED' && (
+                    <Button variant="danger" onClick={() => setCloseTarget(d.driveId)}>
+                      Close Drive
+                    </Button>
+                  )}
+                </div>
+              </Card>
+            ))}
+          </div>
+        )}
+
+        <ConfirmDialog
+          open={Boolean(closeTarget)}
+          title="Close Placement Drive?"
+          description="Students will no longer be able to submit new applications to this drive."
+          confirmLabel="Close Drive"
+          onCancel={() => setCloseTarget(null)}
+          onConfirm={() => {
+            if (closeTarget) transitionMutation.mutate({ driveId: closeTarget, action: 'close' });
+          }}
+        />
+      </div>
+    </RoleGuard>
+  );
+}

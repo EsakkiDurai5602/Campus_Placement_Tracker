@@ -1,0 +1,60 @@
+'use client';
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiRequest } from '@/lib/api/client';
+import { useAuth } from '@/features/auth/AuthContext';
+import { RoleGuard } from '@/components/RoleGuard';
+import { Button, Card, EmptyState, SkeletonCard } from '@/components/ui/primitives';
+import type { NotificationItem } from '@/types/api';
+
+export default function NotificationsPage() {
+  const { idToken } = useAuth();
+  const queryClient = useQueryClient();
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['notifications'],
+    enabled: Boolean(idToken),
+    queryFn: () => apiRequest<NotificationItem[]>('/notifications?limit=30', { token: idToken })
+  });
+
+  const markReadMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiRequest(`/notifications/${id}/read`, { method: 'PATCH', token: idToken }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['notifications'] })
+  });
+
+  return (
+    <RoleGuard allowedRoles={['STUDENT', 'RECRUITER', 'TPO']}>
+      <div className="mx-auto max-w-3xl space-y-4">
+        <h1 className="text-2xl font-bold text-slate-900">Notification Center</h1>
+        {isLoading ? (
+          <SkeletonCard />
+        ) : !data?.data.length ? (
+          <EmptyState title="All caught up" description="No notifications yet." />
+        ) : (
+          <div className="space-y-3">
+            {data.data.map((n) => (
+              <Card
+                key={n.notificationId}
+                className={`flex items-start justify-between gap-4 ${
+                  n.read ? 'opacity-75' : 'border-indigo-200 bg-indigo-50/30'
+                }`}
+              >
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">{n.title}</h2>
+                  <p className="mt-1 text-sm text-slate-600">{n.message}</p>
+                  <p className="mt-1 text-xs text-slate-400">{new Date(n.createdAt).toLocaleString()}</p>
+                </div>
+                {!n.read && (
+                  <Button variant="secondary" onClick={() => markReadMutation.mutate(n.notificationId)}>
+                    Mark read
+                  </Button>
+                )}
+              </Card>
+            ))}
+          </div>
+        )}
+      </div>
+    </RoleGuard>
+  );
+}
