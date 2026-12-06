@@ -1,6 +1,7 @@
 import {
   AdminAddUserToGroupCommand,
-  AdminCreateUserCommand,
+  AdminConfirmSignUpCommand,
+  AdminUpdateUserAttributesCommand,
   CognitoIdentityProviderClient,
   ConfirmSignUpCommand,
   InitiateAuthCommand,
@@ -171,23 +172,37 @@ export class CognitoAuthService {
     role: Extract<Role, 'TPO' | 'RECRUITER'>
   ): Promise<{ userSub: string }> {
     try {
-      const createRes = await this.client.send(
-        new AdminCreateUserCommand({
-          UserPoolId: this.userPoolId,
+      const signUpRes = await this.client.send(
+        new SignUpCommand({
+          ClientId: this.clientId,
           Username: email,
           UserAttributes: [
             { Name: 'email', Value: email },
-            { Name: 'email_verified', Value: 'true' },
             { Name: 'name', Value: fullName }
-          ],
-          DesiredDeliveryMediums: ['EMAIL']
+          ]
         })
       );
-      const subAttr = createRes.User?.Attributes?.find((a) => a.Name === 'sub')?.Value;
-      const userSub = subAttr ?? createRes.User?.Username;
+      const userSub = signUpRes.UserSub;
       if (!userSub) {
         throw new BadRequestError('Cognito failed to return provisioned user identifier.');
       }
+
+      if (!signUpRes.UserConfirmed) {
+        await this.client.send(
+          new AdminConfirmSignUpCommand({
+            UserPoolId: this.userPoolId,
+            Username: email
+          })
+        );
+      }
+
+      await this.client.send(
+        new AdminUpdateUserAttributesCommand({
+          UserPoolId: this.userPoolId,
+          Username: email,
+          UserAttributes: [{ Name: 'email_verified', Value: 'true' }]
+        })
+      );
 
       await this.client.send(
         new AdminAddUserToGroupCommand({

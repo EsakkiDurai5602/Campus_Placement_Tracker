@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   AdminAddUserToGroupCommand,
-  AdminCreateUserCommand,
+  AdminConfirmSignUpCommand,
+  AdminUpdateUserAttributesCommand,
   ConfirmSignUpCommand,
   InitiateAuthCommand,
   ResendConfirmationCodeCommand,
@@ -81,22 +82,21 @@ describe('CognitoAuthService', () => {
     expect(refreshed.expiresIn).toBe(1800);
   });
 
-  it('provisions TPO/Recruiter staff user and adds to Cognito group', async () => {
+  it('provisions confirmed TPO/Recruiter staff user for Email OTP login and adds to Cognito group', async () => {
     const client = makeClient();
     client.send
-      .mockResolvedValueOnce({
-        User: {
-          Username: 'hr@acme.com',
-          Attributes: [{ Name: 'sub', Value: 'staff-sub-1' }]
-        }
-      })
+      .mockResolvedValueOnce({ UserSub: 'staff-sub-1', UserConfirmed: false })
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({})
       .mockResolvedValueOnce({});
 
     const svc = new CognitoAuthService('ap-south-1', 'pool-1', 'client-1', client as never);
     const created = await svc.adminCreateStaffUser('hr@acme.com', 'HR Lead', 'RECRUITER');
     expect(created).toEqual({ userSub: 'staff-sub-1' });
-    expect(client.send.mock.calls[0]?.[0]).toBeInstanceOf(AdminCreateUserCommand);
-    expect(client.send.mock.calls[1]?.[0]).toBeInstanceOf(AdminAddUserToGroupCommand);
+    expect(client.send.mock.calls[0]?.[0]).toBeInstanceOf(SignUpCommand);
+    expect(client.send.mock.calls[1]?.[0]).toBeInstanceOf(AdminConfirmSignUpCommand);
+    expect(client.send.mock.calls[2]?.[0]).toBeInstanceOf(AdminUpdateUserAttributesCommand);
+    expect(client.send.mock.calls[3]?.[0]).toBeInstanceOf(AdminAddUserToGroupCommand);
   });
 
   it('maps Cognito errors safely without leaking enumeration details', async () => {

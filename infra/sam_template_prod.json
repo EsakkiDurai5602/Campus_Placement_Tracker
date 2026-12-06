@@ -625,7 +625,8 @@
               {
                 "Effect": "Allow",
                 "Action": [
-                  "cognito-idp:AdminCreateUser",
+                  "cognito-idp:AdminConfirmSignUp",
+                  "cognito-idp:AdminUpdateUserAttributes",
                   "cognito-idp:AdminAddUserToGroup"
                 ],
                 "Resource": [

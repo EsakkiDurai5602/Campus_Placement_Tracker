@@ -301,6 +301,15 @@ export function createApplicationsHandler(deps: ApplicationsHandlerDeps) {
           createdBy: actor.userId
         });
 
+        if (app.status === 'UNDER_REVIEW' || app.status === 'SHORTLISTED') {
+          await deps.applicationRepo.updateApplicationStatus(app, 'INTERVIEW_SCHEDULED', {
+            actorUserId: actor.userId,
+            actorRole: actor.role,
+            requestId
+          });
+          await deps.dashboardRepo.recordStatusTransition(app.status, 'INTERVIEW_SCHEDULED');
+        }
+
         await deps.notificationService.notifyUser({
           userId: app.studentId,
           email: app.studentEmail,
