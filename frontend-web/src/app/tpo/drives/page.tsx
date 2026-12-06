@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { Trash2, PlusCircle, Rocket, XCircle } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -16,6 +17,7 @@ export default function TpoDrivesPage() {
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<DriveStatus>('PUBLISHED');
   const [closeTarget, setCloseTarget] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const form = useForm({
@@ -76,6 +78,20 @@ export default function TpoDrivesPage() {
     onError: (err) => setError(err instanceof ApiClientError ? err.message : 'Transition failed.')
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: (driveId: string) =>
+      apiRequest(`/drives/${driveId}`, { method: 'DELETE', token: idToken }),
+    onSuccess: () => {
+      setDeleteTarget(null);
+      void queryClient.invalidateQueries({ queryKey: ['drives'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+    onError: (err) => {
+      setDeleteTarget(null);
+      setError(err instanceof ApiClientError ? err.message : 'Unable to remove drive.');
+    }
+  });
+
   return (
     <RoleGuard allowedRoles={['TPO']}>
       <div className="space-y-6">
@@ -129,6 +145,7 @@ export default function TpoDrivesPage() {
             </div>
             <div className="sm:col-span-2">
               <Button type="submit" disabled={createMutation.isPending}>
+                <PlusCircle className="h-4 w-4" aria-hidden="true" />
                 {createMutation.isPending ? 'Creating...' : 'Create Draft Drive'}
               </Button>
             </div>
@@ -160,17 +177,23 @@ export default function TpoDrivesPage() {
                   </div>
                   <p className="text-xs text-slate-500">Min CGPA {d.eligibility.minCgpa} • {d.locations.join(', ')}</p>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   {d.status === 'DRAFT' && (
                     <Button onClick={() => transitionMutation.mutate({ driveId: d.driveId, action: 'publish' })}>
+                      <Rocket className="h-3.5 w-3.5" aria-hidden="true" />
                       Publish
                     </Button>
                   )}
                   {d.status === 'PUBLISHED' && (
-                    <Button variant="danger" onClick={() => setCloseTarget(d.driveId)}>
+                    <Button variant="secondary" onClick={() => setCloseTarget(d.driveId)}>
+                      <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                       Close Drive
                     </Button>
                   )}
+                  <Button variant="danger" onClick={() => setDeleteTarget(d.driveId)}>
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Remove
+                  </Button>
                 </div>
               </Card>
             ))}
@@ -185,6 +208,17 @@ export default function TpoDrivesPage() {
           onCancel={() => setCloseTarget(null)}
           onConfirm={() => {
             if (closeTarget) transitionMutation.mutate({ driveId: closeTarget, action: 'close' });
+          }}
+        />
+
+        <ConfirmDialog
+          open={Boolean(deleteTarget)}
+          title="Remove Placement Drive?"
+          description="This archives the drive and removes it from student and recruiter feeds."
+          confirmLabel="Remove Drive"
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={() => {
+            if (deleteTarget) deleteMutation.mutate(deleteTarget);
           }}
         />
       </div>

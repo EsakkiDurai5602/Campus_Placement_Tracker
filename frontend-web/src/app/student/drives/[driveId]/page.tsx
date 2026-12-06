@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
+import { ArrowLeft, Calendar, GraduationCap, Layers, MapPin } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest, ApiClientError } from '@/lib/api/client';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -54,19 +56,44 @@ export default function StudentDriveDetailPage() {
         <ErrorBanner message="Placement drive not found or unavailable." />
       ) : (
         <div className="mx-auto max-w-3xl space-y-6">
-          <Card className="space-y-3">
-            <div className="flex items-start justify-between">
-              <div>
-                <h1 className="text-2xl font-bold text-slate-900">{drive.companyName}</h1>
-                <p className="text-base font-medium text-indigo-700">{drive.roleTitle}</p>
+          <Link
+            href="/student"
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-indigo-700"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Back to Drives
+          </Link>
+          <Card className="space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-indigo-50 text-base font-extrabold text-indigo-700">
+                  {drive.companyName.slice(0, 2).toUpperCase()}
+                </span>
+                <div>
+                  <h1 className="text-2xl font-bold text-slate-900">{drive.companyName}</h1>
+                  <p className="text-base font-semibold text-indigo-600">{drive.roleTitle}</p>
+                </div>
               </div>
               <StatusPill status={drive.status} />
             </div>
             <p className="text-sm leading-relaxed text-slate-700">{drive.description}</p>
-            <div className="grid gap-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-700 sm:grid-cols-3">
-              <div>Min CGPA: <strong>{drive.eligibility.minCgpa}</strong></div>
-              <div>Departments: <strong>{drive.eligibility.allowedDepartments.join(', ')}</strong></div>
-              <div>Locations: <strong>{drive.locations.join(', ')}</strong></div>
+            <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="flex items-center gap-2">
+                <GraduationCap className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+                <span>Min CGPA: <strong>{drive.eligibility.minCgpa}</strong></span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Layers className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+                <span>Depts: <strong>{drive.eligibility.allowedDepartments.join(', ')}</strong></span>
+              </div>
+              <div className="flex items-center gap-2">
+                <MapPin className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+                <span>Locations: <strong>{drive.locations.join(', ')}</strong></span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Calendar className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+                <span>Closes: <strong>{new Date(drive.closeAt).toLocaleDateString()}</strong></span>
+              </div>
             </div>
           </Card>
 

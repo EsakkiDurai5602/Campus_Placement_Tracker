@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
+import { CalendarClock, ExternalLink, FileText } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest, ApiClientError } from '@/lib/api/client';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -48,8 +50,12 @@ export default function StudentApplicationsPage() {
   return (
     <RoleGuard allowedRoles={['STUDENT']}>
       <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">My Placement Applications</h1>
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
+            <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+            Application Tracker
+          </div>
+          <h1 className="mt-1.5 text-2xl font-bold text-slate-900">My Placement Applications</h1>
           <p className="text-sm text-slate-600">
             Status changes from recruiters appear live via WebSocket without refreshing the page.
           </p>
@@ -71,11 +77,18 @@ export default function StudentApplicationsPage() {
               return (
                 <Card key={app.applicationId} className="flex flex-wrap items-center justify-between gap-4">
                   <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs text-slate-500">{app.driveId}</span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        href={`/student/drives/${app.driveId}`}
+                        className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-indigo-700 hover:underline"
+                      >
+                        {app.driveId}
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      </Link>
                       <StatusPill status={app.status} />
                     </div>
-                    <p className="text-xs text-slate-500">
+                    <p className="flex items-center gap-1.5 text-xs text-slate-500">
+                      <CalendarClock className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
                       Applied {new Date(app.createdAt).toLocaleString()} • Last updated{' '}
                       {new Date(app.updatedAt).toLocaleString()}
                     </p>

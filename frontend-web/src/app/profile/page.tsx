@@ -1,0 +1,178 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useMutation } from '@tanstack/react-query';
+import { Briefcase, Mail, Save, ShieldCheck, User as UserIcon, Users } from 'lucide-react';
+import { apiRequest, ApiClientError } from '@/lib/api/client';
+import { useAuth } from '@/features/auth/AuthContext';
+import { RoleGuard } from '@/components/RoleGuard';
+import { Button, Card, ErrorBanner } from '@/components/ui/primitives';
+import type { UserProfile } from '@/types/api';
+
+export default function ProfilePage() {
+  const { user, idToken, refreshProfile } = useAuth();
+  const [fullName, setFullName] = useState('');
+  const [department, setDepartment] = useState('');
+  const [cgpa, setCgpa] = useState('');
+  const [companyName, setCompanyName] = useState('');
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    setFullName(user.fullName);
+    setDepartment(user.department ?? '');
+    setCgpa(user.cgpa !== undefined ? String(user.cgpa) : '');
+    setCompanyName(user.companyName ?? '');
+  }, [user]);
+
+  const updateMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<UserProfile>('/users/me', {
+        method: 'PATCH',
+        token: idToken,
+        body: {
+          fullName: fullName.trim(),
+          ...(department.trim() ? { department: department.trim() } : {}),
+          ...(cgpa.trim() ? { cgpa: Number(cgpa) } : {}),
+          ...(companyName.trim() ? { companyName: companyName.trim() } : {})
+        }
+      }),
+    onSuccess: async () => {
+      setSavedMsg('Profile saved.');
+      setError(null);
+      await refreshProfile();
+    },
+    onError: (err) => {
+      setSavedMsg(null);
+      setError(err instanceof ApiClientError ? err.message : 'Unable to update profile.');
+    }
+  });
+
+  return (
+    <RoleGuard allowedRoles={['STUDENT', 'RECRUITER', 'TPO']}>
+      <div className="mx-auto max-w-2xl space-y-6">
+        <Card className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <span className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-violet-600 text-lg font-extrabold text-white">
+              {(user?.fullName ?? 'PT').slice(0, 2).toUpperCase()}
+            </span>
+            <div>
+              <h1 className="text-xl font-bold text-slate-900">{user?.fullName}</h1>
+              <p className="flex items-center gap-1.5 text-sm text-slate-600">
+                <Mail className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                {user?.email}
+              </p>
+              <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-700">
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                {user?.role} • {user?.status}
+              </span>
+            </div>
+          </div>
+          {user?.role === 'TPO' && (
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href="/tpo/drives"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+              >
+                <Briefcase className="h-3.5 w-3.5" aria-hidden="true" />
+                Manage Drives
+              </Link>
+              <Link
+                href="/tpo/students"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                Monitor Students
+              </Link>
+            </div>
+          )}
+        </Card>
+
+        <Card>
+          <div className="flex items-center gap-2">
+            <UserIcon className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+            <h2 className="text-base font-bold text-slate-900">Edit Profile Details</h2>
+          </div>
+
+          {error && <div className="mt-3"><ErrorBanner message={error} /></div>}
+          {savedMsg && (
+            <p className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm font-medium text-emerald-800">
+              {savedMsg}
+            </p>
+          )}
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateMutation.mutate();
+            }}
+            className="mt-4 space-y-4"
+          >
+            <div>
+              <label htmlFor="prof-name" className="block text-xs font-semibold text-slate-700">
+                Full Name
+              </label>
+              <input
+                id="prof-name"
+                required
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            {user?.role === 'STUDENT' && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="prof-dept" className="block text-xs font-semibold text-slate-700">
+                    Department
+                  </label>
+                  <input
+                    id="prof-dept"
+                    value={department}
+                    onChange={(e) => setDepartment(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="prof-cgpa" className="block text-xs font-semibold text-slate-700">
+                    CGPA
+                  </label>
+                  <input
+                    id="prof-cgpa"
+                    type="number"
+                    step="0.01"
+                    value={cgpa}
+                    onChange={(e) => setCgpa(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+            )}
+
+            {user?.role === 'RECRUITER' && (
+              <div>
+                <label htmlFor="prof-company" className="block text-xs font-semibold text-slate-700">
+                  Company Name
+                </label>
+                <input
+                  id="prof-company"
+                  value={companyName}
+                  onChange={(e) => setCompanyName(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+            )}
+
+            <Button type="submit" disabled={updateMutation.isPending}>
+              <Save className="h-4 w-4" aria-hidden="true" />
+              {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+            </Button>
+          </form>
+        </Card>
+      </div>
+    </RoleGuard>
+  );
+}

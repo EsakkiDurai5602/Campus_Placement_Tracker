@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { KeyRound, Send, UserPlus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { apiRequest, ApiClientError } from '@/lib/api/client';
@@ -60,6 +61,13 @@ export default function SignupPage() {
   return (
     <div className="mx-auto max-w-md py-10">
       <Card>
+        <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+          {step === 'FORM' ? (
+            <UserPlus className="h-5 w-5" aria-hidden="true" />
+          ) : (
+            <KeyRound className="h-5 w-5" aria-hidden="true" />
+          )}
+        </div>
         <h1 className="text-xl font-bold text-slate-900">Student Registration</h1>
         <p className="mt-1 text-sm text-slate-600">
           Public registration creates a Student account verified via email OTP.
@@ -97,6 +105,7 @@ export default function SignupPage() {
               </div>
             </div>
             <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
+              <Send className="h-4 w-4" aria-hidden="true" />
               {form.formState.isSubmitting ? 'Creating account...' : 'Register & Send OTP'}
             </Button>
           </form>

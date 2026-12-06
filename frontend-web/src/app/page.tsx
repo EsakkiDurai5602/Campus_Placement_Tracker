@@ -1,61 +1,116 @@
 import Link from 'next/link';
-import { ShieldCheck, Sparkles, Wifi, FileCheck2 } from 'lucide-react';
+import {
+  ArrowRight,
+  Briefcase,
+  CheckCircle2,
+  FileCheck2,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Wifi
+} from 'lucide-react';
 import { Card } from '@/components/ui/primitives';
 
 export default function HomePage() {
   return (
-    <div className="space-y-10 py-6">
-      <section className="rounded-2xl bg-gradient-to-br from-indigo-700 via-indigo-600 to-violet-700 px-6 py-12 text-white shadow-sm sm:px-10">
-        <p className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-medium">
-          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-          Campus Placement Tracker SaaS (Problem A)
-        </p>
-        <h1 className="mt-4 max-w-2xl text-3xl font-bold tracking-tight sm:text-4xl">
-          Streamlined placement drives, live application tracking, and verified offers.
-        </h1>
-        <p className="mt-3 max-w-2xl text-sm text-indigo-100 sm:text-base">
-          Built for Training &amp; Placement Officers, Students, and Recruiters on a serverless AWS
-          architecture with passwordless Email OTP, real-time WebSocket updates, and private S3 documents.
-        </p>
-        <div className="mt-6 flex flex-wrap gap-3">
-          <Link
-            href="/login"
-            className="rounded-lg bg-white px-5 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50"
-          >
-            Sign in with Email OTP
-          </Link>
-          <Link
-            href="/signup"
-            className="rounded-lg border border-white/40 px-5 py-2.5 text-sm font-semibold text-white hover:bg-white/10"
-          >
-            Student Registration
-          </Link>
+    <div className="space-y-8 py-4">
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-700 via-indigo-600 to-violet-700 px-6 py-12 text-white shadow-md sm:px-10">
+        <div className="relative z-10 max-w-3xl">
+          <p className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold backdrop-blur">
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            Campus Placement Tracker SaaS • Serverless AWS
+          </p>
+          <h1 className="mt-4 text-3xl font-extrabold tracking-tight sm:text-4xl">
+            Streamlined placement drives, real-time tracking, and verified offers.
+          </h1>
+          <p className="mt-3 text-sm leading-relaxed text-indigo-100 sm:text-base">
+            Unified workspace for Training &amp; Placement Officers, Students, and Recruiters with
+            passwordless Cognito Email OTP, live WebSocket status updates, private S3 resumes, and
+            Android offline SQLite sync.
+          </p>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <Link
+              href="/login"
+              className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-sm font-semibold text-indigo-700 shadow-xs transition hover:bg-indigo-50"
+            >
+              Sign in with Email OTP
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+            <Link
+              href="/signup"
+              className="inline-flex items-center gap-2 rounded-xl border border-white/40 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20"
+            >
+              Student Registration
+            </Link>
+          </div>
         </div>
       </section>
 
-      <section className="grid gap-4 sm:grid-cols-3">
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
-          <ShieldCheck className="h-6 w-6 text-indigo-600" aria-hidden="true" />
-          <h2 className="mt-3 text-base font-semibold">Cognito Email OTP &amp; RBAC</h2>
+          <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+            <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <h2 className="mt-3 text-base font-bold text-slate-900">Email OTP &amp; RBAC</h2>
           <p className="mt-1 text-sm text-slate-600">
-            Role-enforced access for Students, Recruiters, and TPO staff with immutable DynamoDB audit logs.
+            Server-enforced Student, Recruiter, and TPO permissions backed by Cognito and DynamoDB audit logs.
           </p>
         </Card>
         <Card>
-          <Wifi className="h-6 w-6 text-indigo-600" aria-hidden="true" />
-          <h2 className="mt-3 text-base font-semibold">Real-Time Status Sync</h2>
+          <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+            <Wifi className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <h2 className="mt-3 text-base font-bold text-slate-900">Real-Time Status Sync</h2>
           <p className="mt-1 text-sm text-slate-600">
-            Shortlists, interview schedules, and offers appear immediately via API Gateway WebSockets.
+            Shortlists, interview rounds, and offer letters update immediately over API Gateway WebSockets.
           </p>
         </Card>
         <Card>
-          <FileCheck2 className="h-6 w-6 text-indigo-600" aria-hidden="true" />
-          <h2 className="mt-3 text-base font-semibold">Private S3 Documents</h2>
+          <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50 text-violet-600">
+            <FileCheck2 className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <h2 className="mt-3 text-base font-bold text-slate-900">Private S3 Documents</h2>
           <p className="mt-1 text-sm text-slate-600">
-            Validated 5 MB PDF/JPG/PNG uploads and short-lived pre-signed download URLs.
+            Magic-byte validated 5 MB PDF/JPG/PNG uploads with short-lived pre-signed download URLs.
+          </p>
+        </Card>
+        <Card>
+          <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+            <Smartphone className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <h2 className="mt-3 text-base font-bold text-slate-900">Android Offline Outbox</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            Expo SQLite caching and deterministic FIFO outbox sync replay once mobile connectivity returns.
           </p>
         </Card>
       </section>
+
+      <Card className="bg-slate-900 text-white hover:shadow-md">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/20 text-indigo-300">
+              <Briefcase className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold">How Role Routing Works</h2>
+              <p className="text-xs text-slate-300">
+                Sign in once with Email OTP — PlaceTrack routes Students, Recruiters, and TPOs automatically.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2 text-xs">
+            <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-3 py-1">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Student Portal
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-3 py-1">
+              <CheckCircle2 className="h-3.5 w-3.5 text-sky-400" /> Recruiter Shortlisting
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-3 py-1">
+              <CheckCircle2 className="h-3.5 w-3.5 text-violet-400" /> TPO Analytics &amp; Audit
+            </span>
+          </div>
+        </div>
+      </Card>
     </div>
   );
 }

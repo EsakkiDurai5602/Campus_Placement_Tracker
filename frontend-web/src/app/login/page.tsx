@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { KeyRound, Mail, ShieldCheck } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { apiRequest, ApiClientError } from '@/lib/api/client';
@@ -62,6 +63,13 @@ export default function LoginPage() {
   return (
     <div className="mx-auto max-w-md py-10">
       <Card>
+        <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+          {step === 'EMAIL' ? (
+            <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+          ) : (
+            <KeyRound className="h-5 w-5" aria-hidden="true" />
+          )}
+        </div>
         <h1 className="text-xl font-bold text-slate-900">Sign in to PlaceTrack</h1>
         <p className="mt-1 text-sm text-slate-600">
           Passwordless Amazon Cognito Email OTP login for Students, Recruiters, and TPO.
@@ -87,6 +95,7 @@ export default function LoginPage() {
               )}
             </div>
             <Button type="submit" className="w-full" disabled={emailForm.formState.isSubmitting}>
+              <Mail className="h-4 w-4" aria-hidden="true" />
               {emailForm.formState.isSubmitting ? 'Sending OTP...' : 'Send Email OTP'}
             </Button>
           </form>

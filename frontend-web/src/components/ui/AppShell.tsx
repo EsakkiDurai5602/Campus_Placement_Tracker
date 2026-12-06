@@ -3,7 +3,20 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Bell, Briefcase, CreditCard, FileText, LayoutDashboard, LogOut, Menu, ShieldCheck, X } from 'lucide-react';
+import {
+  Bell,
+  Briefcase,
+  CreditCard,
+  FileText,
+  GraduationCap,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  ShieldCheck,
+  User as UserIcon,
+  Users,
+  X
+} from 'lucide-react';
 import { useAuth } from '@/features/auth/AuthContext';
 import { Button } from './primitives';
 
@@ -24,7 +37,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       return [
         { href: '/tpo', label: 'TPO Analytics', icon: <LayoutDashboard className="h-4 w-4" /> },
         { href: '/tpo/drives', label: 'Manage Drives', icon: <Briefcase className="h-4 w-4" /> },
-        { href: '/tpo/audit', label: 'Audit & Users', icon: <ShieldCheck className="h-4 w-4" /> },
+        { href: '/tpo/students', label: 'Students', icon: <Users className="h-4 w-4" /> },
+        { href: '/tpo/audit', label: 'Audit & Staff', icon: <ShieldCheck className="h-4 w-4" /> },
         { href: '/notifications', label: 'Notifications', icon: <Bell className="h-4 w-4" /> }
       ];
     }
@@ -55,11 +69,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
-            <Link href="/" className="flex items-center gap-2 font-bold tracking-tight text-indigo-700">
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white">
-                PT
+            <Link href="/" className="flex items-center gap-2.5 font-bold tracking-tight text-slate-900">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-xs">
+                <GraduationCap className="h-5 w-5" aria-hidden="true" />
               </span>
-              <span>PlaceTrack</span>
+              <span className="text-lg">
+                Place<span className="text-indigo-600">Track</span>
+              </span>
             </Link>
             {user && (
               <span
@@ -96,10 +112,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-3">
             {user ? (
               <>
-                <div className="hidden text-right sm:block">
-                  <p className="text-xs font-semibold text-slate-900">{user.fullName}</p>
-                  <p className="text-[11px] uppercase tracking-wide text-slate-500">{user.role}</p>
-                </div>
+                <Link
+                  href="/profile"
+                  className="hidden items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 transition hover:border-indigo-300 hover:bg-indigo-50/40 sm:flex"
+                >
+                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-xs font-bold text-white">
+                    {user.fullName.slice(0, 2).toUpperCase()}
+                  </span>
+                  <div className="text-left leading-tight">
+                    <p className="text-xs font-semibold text-slate-900">{user.fullName}</p>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">{user.role}</p>
+                  </div>
+                </Link>
+                <Link
+                  href="/profile"
+                  aria-label="Profile"
+                  className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 sm:hidden"
+                >
+                  <UserIcon className="h-4 w-4" />
+                </Link>
                 <Button variant="ghost" onClick={logout} aria-label="Sign out">
                   <LogOut className="h-4 w-4" />
                   <span className="hidden sm:inline">Sign out</span>
@@ -138,6 +169,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">{children}</main>
+      <footer className="mt-10 border-t border-slate-200 bg-white/70 py-4 text-center text-xs text-slate-500">
+        PlaceTrack Serverless SaaS • API Gateway, Lambda, DynamoDB, Cognito &amp; Private S3 (AWS ap-southeast-2)
+      </footer>
     </div>
   );
 }
