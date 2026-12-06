@@ -26,6 +26,7 @@ export default function SignupPage() {
     try {
       await apiRequest('/auth/signup', { method: 'POST', body: values });
       setEmail(values.email);
+      otpForm.reset({ otp: '' });
       setStep('OTP');
       setInfo('Verification OTP sent to your email.');
     } catch (err) {
@@ -70,7 +71,7 @@ export default function SignupPage() {
         )}
 
         {step === 'FORM' ? (
-          <form onSubmit={onSignup} className="mt-5 space-y-4">
+          <form key="signup-form" onSubmit={onSignup} className="mt-5 space-y-4">
             <div>
               <label htmlFor="su-name" className="block text-sm font-medium text-slate-700">Full Name</label>
               <input id="su-name" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" {...form.register('fullName')} />
@@ -100,10 +101,10 @@ export default function SignupPage() {
             </Button>
           </form>
         ) : (
-          <form onSubmit={onConfirm} className="mt-5 space-y-4">
+          <form key="signup-otp-form" onSubmit={onConfirm} className="mt-5 space-y-4">
             <div>
               <label htmlFor="su-otp" className="block text-sm font-medium text-slate-700">Email Verification OTP</label>
-              <input id="su-otp" inputMode="numeric" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" {...otpForm.register('otp')} />
+              <input key="su-otp" id="su-otp" inputMode="numeric" autoComplete="one-time-code" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" {...otpForm.register('otp')} />
               {otpForm.formState.errors.otp && <p className="mt-1 text-xs text-rose-600">{otpForm.formState.errors.otp.message}</p>}
             </div>
             <div className="flex gap-2">

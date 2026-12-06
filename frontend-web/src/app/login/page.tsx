@@ -29,6 +29,7 @@ export default function LoginPage() {
       });
       setEmail(values.email);
       setSession(res.data.session);
+      otpForm.reset({ otp: '' });
       setStep('OTP');
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to send OTP.');
@@ -69,7 +70,7 @@ export default function LoginPage() {
         {error && <div className="mt-4"><ErrorBanner message={error} /></div>}
 
         {step === 'EMAIL' ? (
-          <form onSubmit={onStartLogin} className="mt-5 space-y-4">
+          <form key="login-email-form" onSubmit={onStartLogin} className="mt-5 space-y-4">
             <div>
               <label htmlFor="login-email" className="block text-sm font-medium text-slate-700">
                 Email address
@@ -90,7 +91,7 @@ export default function LoginPage() {
             </Button>
           </form>
         ) : (
-          <form onSubmit={onVerifyOtp} className="mt-5 space-y-4">
+          <form key="login-otp-form" onSubmit={onVerifyOtp} className="mt-5 space-y-4">
             <p className="text-xs text-slate-600">
               Enter the 6–8 digit OTP sent to <strong>{email}</strong>.
             </p>
@@ -99,9 +100,11 @@ export default function LoginPage() {
                 One-time password
               </label>
               <input
+                key="login-otp"
                 id="login-otp"
                 type="text"
                 inputMode="numeric"
+                autoComplete="one-time-code"
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tracking-widest focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 {...otpForm.register('otp')}
               />
