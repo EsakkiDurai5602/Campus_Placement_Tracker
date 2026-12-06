@@ -175,6 +175,7 @@ export async function seedSyntheticData(options: {
     items.push({
       ...Keys.userProfile(s.userId),
       ...Keys.userEmailGsi1(s.email, s.userId),
+      ...Keys.userRoleGsi2(s.role, s.userId),
       entityRecordType: 'USER_PROFILE',
       ...s
     });

@@ -7,7 +7,7 @@ import {
   type DynamoDBDocumentClient
 } from '@aws-sdk/lib-dynamodb';
 import { ConflictError, NotFoundError } from '../shared/errors.js';
-import type { Role, UserProfile } from '../types/domain.js';
+import type { AccountStatus, Role, UserProfile } from '../types/domain.js';
 import { Keys } from './keys.js';
 
 export interface CreateUserInput {
@@ -102,6 +102,7 @@ export class UserRepository {
     const profileItem: Record<string, unknown> = {
       ...Keys.userProfile(input.userId),
       ...Keys.userEmailGsi1(normalizedEmail, input.userId),
+      ...Keys.userRoleGsi2(input.role, input.userId),
       entityRecordType: 'USER_PROFILE',
       userId: input.userId,
       email: normalizedEmail,
@@ -208,5 +209,106 @@ export class UserRepository {
       }
       throw err;
     }
+  }
+
+  async listUsersByRole(options: {
+    role: Role;
+    search?: string | undefined;
+    limit: number;
+    exclusiveStartKey?: Record<string, unknown> | undefined;
+  }): Promise<{ items: UserProfile[]; lastEvaluatedKey?: Record<string, unknown> }> {
+    const res = await this.docClient.send(
+      new QueryCommand({
+        TableName: this.tableName,
+        IndexName: 'GSI2',
+        KeyConditionExpression: 'GSI2PK = :pk',
+        ExpressionAttributeValues: {
+          ':pk': `ROLE#${options.role}`
+        },
+        Limit: options.limit,
+        ...(options.exclusiveStartKey ? { ExclusiveStartKey: options.exclusiveStartKey } : {})
+      })
+    );
+
+    const search = options.search?.trim().toLowerCase();
+    let items = (res.Items ?? []).map(toUserProfile);
+    if (search) {
+      items = items.filter(
+        (u) =>
+          u.fullName.toLowerCase().includes(search) ||
+          u.email.toLowerCase().includes(search) ||
+          (u.department ?? '').toLowerCase().includes(search)
+      );
+    }
+
+    return {
+      items,
+      ...(res.LastEvaluatedKey ? { lastEvaluatedKey: res.LastEvaluatedKey } : {})
+    };
+  }
+
+  async updateUserStatus(
+    userId: string,
+    status: AccountStatus,
+    actor: ActorMeta
+  ): Promise<UserProfile> {
+    const now = new Date().toISOString();
+    const eventId = randomUUID();
+
+    try {
+      await this.docClient.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            {
+              Update: {
+                TableName: this.tableName,
+                Key: Keys.userProfile(userId),
+                UpdateExpression: 'SET #status = :status, #updatedAt = :updatedAt',
+                ConditionExpression: 'attribute_exists(PK)',
+                ExpressionAttributeNames: {
+                  '#status': 'status',
+                  '#updatedAt': 'updatedAt'
+                },
+                ExpressionAttributeValues: {
+                  ':status': status,
+                  ':updatedAt': now
+                }
+              }
+            },
+            {
+              Put: {
+                TableName: this.tableName,
+                Item: {
+                  ...Keys.auditEvent('USER', userId, now, eventId),
+                  entityRecordType: 'AUDIT_EVENT',
+                  eventId,
+                  actorUserId: actor.actorUserId,
+                  actorRole: actor.actorRole,
+                  action: status === 'DISABLED' ? 'USER_BLOCKED' : 'USER_UNBLOCKED',
+                  entityType: 'USER',
+                  entityId: userId,
+                  timestamp: now,
+                  requestId: actor.requestId,
+                  outcome: 'SUCCESS',
+                  diff: { status }
+                },
+                ConditionExpression: 'attribute_not_exists(PK) AND attribute_not_exists(SK)'
+              }
+            }
+          ]
+        })
+      );
+    } catch (err) {
+      if (isConditionalFailure(err)) {
+        throw new NotFoundError('User profile was not found.');
+      }
+      throw err;
+    }
+
+    const updated = await this.getUserById(userId);
+    if (!updated) {
+      throw new NotFoundError('User profile was not found.');
+    }
+    return updated;
   }
 }

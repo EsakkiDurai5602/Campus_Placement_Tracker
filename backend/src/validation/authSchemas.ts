@@ -69,3 +69,16 @@ export const paginationQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(25),
   cursor: z.string().min(1).max(2048).optional()
 });
+
+export const listUsersQuerySchema = z.object({
+  role: z.enum(['STUDENT', 'RECRUITER', 'TPO']).default('STUDENT'),
+  search: z.string().trim().max(120).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  cursor: z.string().min(1).max(2048).optional()
+});
+
+export const updateUserStatusSchema = z
+  .object({
+    status: z.enum(['ACTIVE', 'DISABLED'])
+  })
+  .strict();

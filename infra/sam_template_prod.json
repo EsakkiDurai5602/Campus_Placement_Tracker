@@ -618,6 +618,7 @@
                 "Resource": [
                   { "Fn::GetAtt": ["PlaceTrackTable", "Arn"] },
                   { "Fn::Sub": "${PlaceTrackTable.Arn}/index/GSI1" },
+                  { "Fn::Sub": "${PlaceTrackTable.Arn}/index/GSI2" },
                   { "Fn::Sub": "${PlaceTrackTable.Arn}/index/GSI3" }
                 ]
               },
@@ -657,6 +658,22 @@
               "ApiId": { "Ref": "PlaceTrackHttpApi" },
               "Path": "/api/v1/users/provision",
               "Method": "POST"
+            }
+          },
+          "UsersList": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/users",
+              "Method": "GET"
+            }
+          },
+          "UsersStatusPatch": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/users/{userId}/status",
+              "Method": "PATCH"
             }
           },
           "AuditGet": {
@@ -757,6 +774,14 @@
               "ApiId": { "Ref": "PlaceTrackHttpApi" },
               "Path": "/api/v1/drives/{driveId}/close",
               "Method": "POST"
+            }
+          },
+          "DrivesDelete": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/drives/{driveId}",
+              "Method": "DELETE"
             }
           }
         }

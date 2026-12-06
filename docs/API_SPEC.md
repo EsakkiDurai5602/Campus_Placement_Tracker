@@ -21,6 +21,8 @@ WebSocket URL: `<WS_BASE_URL>` (Amazon API Gateway WebSocket API)
 
 ### 2. Users, RBAC & Audit (`UsersFunction`)
 - **`GET /api/v1/users/me`**, **`PATCH /api/v1/users/me`** (rejects `role` tampering with `400`).
+- **`GET /api/v1/users`** — `TPO` only (`GSI2`, `?role=STUDENT|RECRUITER|TPO&search=&limit=&cursor=`). Monitor registered users & CGPA/dept profiles.
+- **`PATCH /api/v1/users/{userId}/status`** — `TPO` only (`403` others, `409` on self-block). Toggles account `ACTIVE` / `DISABLED` (blocked) with audit event.
 - **`POST /api/v1/users/provision`** — `TPO` only (`403` for `STUDENT`/`RECRUITER`).
 - **`GET /api/v1/audit`** — `TPO` only (`GSI3`, descending cursor pagination).
 
@@ -33,6 +35,7 @@ WebSocket URL: `<WS_BASE_URL>` (Amazon API Gateway WebSocket API)
 - **`GET /api/v1/drives/{driveId}`** — Authenticated. Students cannot read `DRAFT` (`404`); Recruiters blocked from unassigned drives (`403`).
 - **`PATCH /api/v1/drives/{driveId}`** — `TPO` only (`200`).
 - **`POST /api/v1/drives/{driveId}/publish`** & **`/close`** — `TPO` only (`200`), enforced by `assertDriveTransition`.
+- **`DELETE /api/v1/drives/{driveId}`** — `TPO` only (`200`). Archives/removes drive and decrements published counter if active.
 
 ### 4. Applications, Interviews & Offers (`ApplicationsFunction`)
 - **`POST /api/v1/drives/{driveId}/applications`** — `STUDENT` only (`201`). Validates `PUBLISHED` status, `openAt`..`closeAt` window, `minCgpa`, and `allowedDepartments`. Uses `TransactWriteCommand` with lock `LOCK#DRIVE#<driveId>#STUDENT#<studentId>` (`409` on duplicate). Emits audit event, notification/SES email, dashboard increment, and WebSocket event.

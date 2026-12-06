@@ -2,14 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { assertPermission } from '../auth/rbac.js';
 import type { AuditRepository } from '../repositories/auditRepository.js';
 import type { UpdateProfileInput, UserRepository } from '../repositories/userRepository.js';
-import { NotFoundError } from '../shared/errors.js';
+import { ConflictError, NotFoundError } from '../shared/errors.js';
 import { decodeCursor, encodeCursor } from '../shared/pagination.js';
-import type { AuthContext, Role, UserProfile } from '../types/domain.js';
+import type { AccountStatus, AuthContext, Role, UserProfile } from '../types/domain.js';
 import type { CognitoAuthService } from './cognitoAuthService.js';
 
 export class UserService {
   constructor(
-    private readonly userRepo: Pick<UserRepository, 'getUserById' | 'createUser' | 'updateProfile'>,
+    private readonly userRepo: Pick<
+      UserRepository,
+      'getUserById' | 'createUser' | 'updateProfile' | 'listUsersByRole' | 'updateUserStatus'
+    >,
     private readonly auditRepo: Pick<AuditRepository, 'recordEvent' | 'listAuditEvents'>,
     private readonly cognitoAuthService: Pick<CognitoAuthService, 'adminCreateStaffUser'>,
     private readonly cursorSecret: string
@@ -92,5 +95,46 @@ export class UserService {
         ? { nextCursor: encodeCursor(result.lastEvaluatedKey, this.cursorSecret) }
         : {})
     };
+  }
+
+  async listUsers(
+    actor: AuthContext,
+    options: { role: Role; search?: string | undefined; limit: number; cursor?: string | undefined }
+  ) {
+    assertPermission(actor, 'user:manage');
+    const exclusiveStartKey = options.cursor
+      ? decodeCursor(options.cursor, this.cursorSecret)
+      : undefined;
+
+    const result = await this.userRepo.listUsersByRole({
+      role: options.role,
+      search: options.search,
+      limit: options.limit,
+      ...(exclusiveStartKey ? { exclusiveStartKey } : {})
+    });
+
+    return {
+      items: result.items,
+      ...(result.lastEvaluatedKey
+        ? { nextCursor: encodeCursor(result.lastEvaluatedKey, this.cursorSecret) }
+        : {})
+    };
+  }
+
+  async updateUserStatus(
+    actor: AuthContext,
+    targetUserId: string,
+    status: AccountStatus,
+    requestId: string
+  ): Promise<UserProfile> {
+    assertPermission(actor, 'user:manage');
+    if (targetUserId === actor.userId && status === 'DISABLED') {
+      throw new ConflictError('Admin cannot block their own active account.');
+    }
+    return this.userRepo.updateUserStatus(targetUserId, status, {
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      requestId
+    });
   }
 }

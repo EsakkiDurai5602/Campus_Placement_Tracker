@@ -10,15 +10,20 @@ import { getEnv } from '../shared/env.js';
 import { NotFoundError } from '../shared/errors.js';
 import { jsonSuccess } from '../shared/response.js';
 import {
+  listUsersQuerySchema,
   paginationQuerySchema,
   provisionUserSchema,
-  updateProfileSchema
+  updateProfileSchema,
+  updateUserStatusSchema
 } from '../validation/authSchemas.js';
 import { parseJsonBody, withHttpErrorBoundary } from './httpUtils.js';
 
 export interface UsersHandlerDeps {
   cognitoAuthService: CognitoAuthService;
-  userRepo: Pick<UserRepository, 'getUserById' | 'createUser' | 'updateProfile'>;
+  userRepo: Pick<
+    UserRepository,
+    'getUserById' | 'createUser' | 'updateProfile' | 'listUsersByRole' | 'updateUserStatus'
+  >;
   auditRepo: Pick<AuditRepository, 'recordEvent' | 'listAuditEvents'>;
   jwtVerifier: JwtVerifier;
 }
@@ -53,6 +58,34 @@ export function createUsersHandler(deps: UsersHandlerDeps) {
         const input = provisionUserSchema.parse(parseJsonBody(event));
         const created = await userService.provisionUser(actor, input, requestId);
         return jsonSuccess(created, { requestId }, 201, origin, env.ALLOWED_WEB_ORIGINS);
+      }
+
+      if (method === 'GET' && path.endsWith('/users')) {
+        const query = listUsersQuerySchema.parse(event.queryStringParameters ?? {});
+        const result = await userService.listUsers(actor, query);
+        return jsonSuccess(
+          result.items,
+          { requestId, ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}) },
+          200,
+          origin,
+          env.ALLOWED_WEB_ORIGINS
+        );
+      }
+
+      if (method === 'PATCH' && path.endsWith('/status')) {
+        const match = /\/users\/([^/]+)\/status$/.exec(path);
+        const targetUserId = event.pathParameters?.userId ?? match?.[1];
+        if (!targetUserId) {
+          throw new NotFoundError('User ID is required.');
+        }
+        const input = updateUserStatusSchema.parse(parseJsonBody(event));
+        const updated = await userService.updateUserStatus(
+          actor,
+          targetUserId,
+          input.status,
+          requestId
+        );
+        return jsonSuccess(updated, { requestId }, 200, origin, env.ALLOWED_WEB_ORIGINS);
       }
 
       if (method === 'GET' && path.endsWith('/audit')) {

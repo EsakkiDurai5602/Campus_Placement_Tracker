@@ -16,6 +16,10 @@ export const Keys = {
     GSI1PK: `EMAIL#${email.toLowerCase()}`,
     GSI1SK: `USER#${userId}`
   }),
+  userRoleGsi2: (role: Role, userId: string) => ({
+    GSI2PK: `ROLE#${role}`,
+    GSI2SK: `USER#${userId}`
+  }),
   driveMeta: (driveId: string) => ({
     PK: `DRIVE#${driveId}`,
     SK: 'META'

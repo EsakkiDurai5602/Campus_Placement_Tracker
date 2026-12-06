@@ -160,6 +160,24 @@ export function createDrivesHandler(deps: DrivesHandlerDeps) {
         return jsonSuccess(closed, { requestId }, 200, origin, env.ALLOWED_WEB_ORIGINS);
       }
 
+      if (driveId && method === 'DELETE' && path.endsWith(`/drives/${driveId}`)) {
+        assertPermission(actor, 'drive:delete');
+        const drive = await deps.driveRepo.getDriveById(driveId);
+        if (!drive) {
+          throw new NotFoundError('Placement drive not found.');
+        }
+        assertDriveTransition(drive.status, 'ARCHIVED', actor.role);
+        const archived = await deps.driveRepo.transitionDriveStatus(drive, 'ARCHIVED', {
+          actorUserId: actor.userId,
+          actorRole: actor.role,
+          requestId
+        });
+        if (drive.status === 'PUBLISHED') {
+          await deps.dashboardRepo.incrementPublishedDrives(-1);
+        }
+        return jsonSuccess(archived, { requestId }, 200, origin, env.ALLOWED_WEB_ORIGINS);
+      }
+
       throw new NotFoundError('Route not found.');
     });
   };
