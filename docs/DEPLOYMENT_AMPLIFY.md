@@ -23,3 +23,15 @@ Root [amplify.yml](file:///D:/Campus_Placement_Tracker/amplify.yml) is configure
 7. Click **Save and deploy**.
 8. Copy the live `https://main.<appId>.amplifyapp.com` URL and update your SAM `AllowedWebOrigins` parameter (`http://localhost:3000,https://main.<appId>.amplifyapp.com`) so API Gateway and S3 CORS allow the hosted domain.
 9. Run Lighthouse on the deployed URL and verify performance (`>85`) and load time (`<2s`).
+
+---
+
+## 3. Live Deployment Record
+- **Hosted Amplify URL**: `https://campus-placement-tracker.amplify.app/`
+- **Backend Region**: `ap-southeast-2` (Sydney — AWS account SCP `RegionFloor` region)
+- **Live Public Env Vars**:
+  - `NEXT_PUBLIC_AWS_REGION`: `ap-southeast-2`
+  - `NEXT_PUBLIC_API_BASE_URL`: `https://698znehgx0.execute-api.ap-southeast-2.amazonaws.com/api/v1`
+  - `NEXT_PUBLIC_WS_BASE_URL`: `wss://1gam9n8qn7.execute-api.ap-southeast-2.amazonaws.com/dev`
+  - `NEXT_PUBLIC_COGNITO_USER_POOL_ID`: `ap-southeast-2_E72UybJdX`
+  - `NEXT_PUBLIC_COGNITO_CLIENT_ID`: `1mhepps4j6e43iane276bcq5cs`

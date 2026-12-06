@@ -32,3 +32,11 @@ eas build --platform android --profile preview
    - Log in with the same Cognito Email OTP account used on web.
    - Open Drives online, enable **Airplane Mode**, view cached drives, queue an application (`PENDING_SYNC`), restart app offline (verify SQLite persistence), turn network back on, and verify automatic `SYNCED` transition.
 5. Upload the verified `.apk` to Google Drive with **Anyone with the link can view** permission for submission.
+
+---
+
+## 4. Live Built APK Artifact (`ap-southeast-2` Environment)
+- **EAS Build URL**: `https://expo.dev/accounts/esakkidurai56/projects/placetrack/builds/fccba8ed-d1fc-441c-860a-49b0a0e6638a`
+- **Direct APK Download**: `https://expo.dev/artifacts/eas/kLyxUodtO1DcQOD1k89EVgM9IcW2bwmNJeuE6O8b60s.apk` (`95.72 MB`)
+- **Google Drive Submission Folder**: `https://drive.google.com/drive/folders/1bnz9jutG1MR1g4d06KaS_L5u5yemsFEe?usp=sharing`
+- **SHA-256 Checksum (`PlaceTrack.apk`)**: `EE0D81B3BC04343B1496D486E094029920BF9AF03AAFBF581D47AF30B419606F`
