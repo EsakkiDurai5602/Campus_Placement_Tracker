@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import { safeTextSchema } from './safeText.js';
 
 const emailSchema = z.string().trim().email().max(254).transform((e) => e.toLowerCase());
-const safeText = (max: number) => z.string().trim().min(1).max(max);
+const safeText = (max: number) => safeTextSchema(1, max);
 
 export const signupSchema = z
   .object({

@@ -1,7 +1,10 @@
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 import { BadRequestError } from '../shared/errors.js';
 import { createLogger } from '../shared/logger.js';
+import { InMemoryRateLimiter } from '../shared/rateLimiter.js';
 import { jsonError } from '../shared/response.js';
+
+const globalIpLimiter = new InMemoryRateLimiter(120, 60_000);
 
 export function getRequestId(event: APIGatewayProxyEventV2): string {
   return event.requestContext.requestId || 'unknown-request-id';
@@ -38,6 +41,8 @@ export async function withHttpErrorBoundary(
   const origin = getOrigin(event);
   const logger = createLogger(requestId);
   try {
+    const sourceIp = event.requestContext.http.sourceIp || 'unknown';
+    globalIpLimiter.consume(`global:${sourceIp}`);
     return await fn(requestId, origin);
   } catch (err) {
     logger.warn('http.request.failed', {

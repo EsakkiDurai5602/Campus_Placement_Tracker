@@ -49,4 +49,25 @@ describe('Security Controls: Rate Limiting, NoSQL Injection & Payload Validation
     now += 61_000;
     expect(() => limiter.consume('ip:127.0.0.1')).not.toThrow();
   });
+
+  it('blocks XSS script tags, javascript URIs, and inline event handlers in text inputs', () => {
+    expect(() =>
+      signupSchema.parse({
+        email: 'student@campus.edu',
+        fullName: '<script>alert(1)</script>'
+      })
+    ).toThrow(/Unsafe HTML or script content/);
+
+    expect(() =>
+      createDriveSchema.parse({
+        companyName: 'Acme Corp',
+        roleTitle: 'SDE',
+        description: 'Visit javascript:alert(1) or <img onerror=alert(1)>',
+        eligibility: { minCgpa: 7, allowedDepartments: ['CSE'] },
+        locations: ['Bengaluru'],
+        openAt: '2026-12-01T00:00:00.000Z',
+        closeAt: '2026-12-30T00:00:00.000Z'
+      })
+    ).toThrow(/Unsafe HTML or script content/);
+  });
 });

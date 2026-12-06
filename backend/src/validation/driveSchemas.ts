@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { safeTextSchema } from './safeText.js';
 
-const safeText = (min: number, max: number) => z.string().trim().min(min).max(max);
+const safeText = (min: number, max: number) => safeTextSchema(min, max);
 
 export const createDriveSchema = z
   .object({

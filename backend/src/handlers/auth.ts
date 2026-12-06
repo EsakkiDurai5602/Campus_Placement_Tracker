@@ -8,7 +8,10 @@ import { AuditRepository as AuditRepoImpl } from '../repositories/auditRepositor
 import { CognitoAuthService } from '../services/cognitoAuthService.js';
 import { getEnv } from '../shared/env.js';
 import { NotFoundError } from '../shared/errors.js';
+import { InMemoryRateLimiter } from '../shared/rateLimiter.js';
 import { jsonSuccess } from '../shared/response.js';
+
+const authIpLimiter = new InMemoryRateLimiter(20, 60_000);
 import {
   confirmOtpSchema,
   loginStartSchema,
@@ -32,6 +35,11 @@ export function createAuthHandler(deps: AuthHandlerDeps) {
     return withHttpErrorBoundary(event, env.ALLOWED_WEB_ORIGINS, async (requestId, origin) => {
       const method = event.requestContext.http.method.toUpperCase();
       const path = event.rawPath;
+      const sourceIp = event.requestContext.http.sourceIp || 'unknown';
+
+      if (method === 'POST') {
+        authIpLimiter.consume(`auth:${sourceIp}:${path}`);
+      }
 
       if (method === 'POST' && path.endsWith('/auth/signup')) {
         const input = signupSchema.parse(parseJsonBody(event));
