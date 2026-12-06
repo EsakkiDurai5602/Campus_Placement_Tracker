@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import { useMobileAuth } from '../../src/auth/MobileAuthContext';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
 import { mobileApiRequest } from '../../src/services/apiClient';
@@ -7,6 +9,7 @@ import type { MobileApplication } from '../../src/types/domain';
 
 export default function MobileApplicationsScreen() {
   const { user, idToken, isOnline, store } = useMobileAuth();
+  const router = useRouter();
   const [apps, setApps] = useState<MobileApplication[]>([]);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -34,38 +37,151 @@ export default function MobileApplicationsScreen() {
     void loadApps();
   }, [loadApps]);
 
+  const pendingCount = apps.filter((a) => a.localSyncState === 'PENDING_SYNC').length;
+
   return (
     <View style={styles.container}>
       <OfflineBanner onManualSync={loadApps} />
+
+      <View style={styles.summaryRow}>
+        <View style={styles.summaryTile}>
+          <Ionicons name="documents-outline" size={16} color="#4f46e5" />
+          <Text style={styles.summaryVal}>{apps.length}</Text>
+          <Text style={styles.summaryLabel}>Total</Text>
+        </View>
+        <View style={styles.summaryTile}>
+          <Ionicons name="checkmark-done-outline" size={16} color="#059669" />
+          <Text style={styles.summaryVal}>{apps.length - pendingCount}</Text>
+          <Text style={styles.summaryLabel}>Synced</Text>
+        </View>
+        <View style={styles.summaryTile}>
+          <Ionicons name="time-outline" size={16} color="#d97706" />
+          <Text style={styles.summaryVal}>{pendingCount}</Text>
+          <Text style={styles.summaryLabel}>Pending Sync</Text>
+        </View>
+      </View>
+
       <FlatList
         data={apps}
         keyExtractor={(item) => item.applicationId}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={loadApps} />}
-        ListEmptyComponent={<Text style={styles.empty}>No applications yet.</Text>}
-        renderItem={({ item }) => (
-          <View style={styles.card}>
-            <View style={styles.row}>
-              <Text style={styles.drive}>Drive: {item.driveId.slice(0, 12)}</Text>
-              <Text style={[styles.badge, item.localSyncState === 'PENDING_SYNC' ? styles.pending : styles.synced]}>
-                {item.localSyncState === 'PENDING_SYNC' ? 'PENDING SYNC' : item.status}
-              </Text>
-            </View>
-            <Text style={styles.meta}>Updated: {new Date(item.updatedAt).toLocaleString()}</Text>
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={loadApps} tintColor="#4f46e5" />}
+        ListEmptyComponent={
+          <View style={styles.emptyBox}>
+            <Ionicons name="document-text-outline" size={38} color="#94a3b8" />
+            <Text style={styles.emptyTitle}>No applications yet</Text>
+            <Text style={styles.emptySub}>Open a placement drive to apply online or queue offline.</Text>
           </View>
-        )}
+        }
+        renderItem={({ item }) => {
+          const isPending = item.localSyncState === 'PENDING_SYNC';
+          const isOffered = item.status === 'OFFERED' || item.status === 'SELECTED';
+          const isRejected = item.status === 'REJECTED' || item.status === 'WITHDRAWN';
+          return (
+            <Pressable
+              style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+              onPress={() =>
+                router.push({ pathname: '/drive/[driveId]', params: { driveId: item.driveId } })
+              }
+            >
+              <View style={styles.row}>
+                <View style={styles.titleRow}>
+                  <Ionicons
+                    name={
+                      isPending
+                        ? 'cloud-upload-outline'
+                        : isOffered
+                        ? 'trophy-outline'
+                        : isRejected
+                        ? 'close-circle-outline'
+                        : 'checkmark-circle-outline'
+                    }
+                    size={18}
+                    color={
+                      isPending
+                        ? '#b45309'
+                        : isOffered
+                        ? '#047857'
+                        : isRejected
+                        ? '#be123c'
+                        : '#4338ca'
+                    }
+                  />
+                  <Text style={styles.drive}>Drive #{item.driveId.slice(0, 12)}</Text>
+                </View>
+                <Text
+                  style={[
+                    styles.badge,
+                    isPending
+                      ? styles.pending
+                      : isOffered
+                      ? styles.offered
+                      : isRejected
+                      ? styles.rejected
+                      : styles.synced
+                  ]}
+                >
+                  {isPending ? 'PENDING SYNC' : item.status.replace(/_/g, ' ')}
+                </Text>
+              </View>
+              {item.coverNote ? (
+                <Text style={styles.note} numberOfLines={2}>
+                  {item.coverNote}
+                </Text>
+              ) : null}
+              <View style={styles.footerRow}>
+                <View style={styles.metaWrap}>
+                  <Ionicons name="calendar-outline" size={12} color="#64748b" />
+                  <Text style={styles.meta}>
+                    Updated {new Date(item.updatedAt).toLocaleString()}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={14} color="#94a3b8" />
+              </View>
+            </Pressable>
+          );
+        }}
       />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 16, backgroundColor: '#f8fafc' },
-  card: { backgroundColor: '#fff', padding: 14, borderRadius: 12, marginBottom: 10, borderWidth: 1, borderColor: '#e2e8f0' },
-  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  container: { flex: 1, paddingHorizontal: 16, paddingTop: 14, backgroundColor: '#f1f5f9' },
+  summaryRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
+  summaryTile: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+    borderRadius: 12,
+    padding: 10,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#e2e8f0'
+  },
+  summaryVal: { fontSize: 16, fontWeight: '800', color: '#0f172a', marginTop: 2 },
+  summaryLabel: { fontSize: 10, fontWeight: '600', color: '#64748b' },
+  card: {
+    backgroundColor: '#ffffff',
+    padding: 14,
+    borderRadius: 14,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: '#e2e8f0'
+  },
+  cardPressed: { backgroundColor: '#f8fafc' },
+  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 },
   drive: { fontSize: 14, fontWeight: '700', color: '#0f172a' },
-  badge: { fontSize: 11, fontWeight: '700', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 99 },
+  badge: { fontSize: 10, fontWeight: '800', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99 },
   pending: { backgroundColor: '#fef3c7', color: '#92400e' },
+  offered: { backgroundColor: '#dcfce7', color: '#15803d' },
+  rejected: { backgroundColor: '#ffe4e6', color: '#be123c' },
   synced: { backgroundColor: '#e0e7ff', color: '#3730a3' },
-  meta: { fontSize: 12, color: '#64748b', marginTop: 6 },
-  empty: { textAlign: 'center', color: '#64748b', marginTop: 40 }
+  note: { fontSize: 12, color: '#475569', marginTop: 8 },
+  footerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 },
+  metaWrap: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  meta: { fontSize: 11, color: '#64748b' },
+  emptyBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: 48, gap: 6 },
+  emptyTitle: { fontSize: 15, fontWeight: '700', color: '#334155', marginTop: 6 },
+  emptySub: { fontSize: 12, color: '#64748b', textAlign: 'center' }
 });

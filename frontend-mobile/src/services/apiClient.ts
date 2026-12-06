@@ -20,7 +20,7 @@ export interface ApiEnvelope<T> {
 export async function mobileApiRequest<T>(
   path: string,
   options: {
-    method?: 'GET' | 'POST' | 'PATCH';
+    method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
     token?: string | null;
     body?: unknown;
     headers?: Record<string, string>;

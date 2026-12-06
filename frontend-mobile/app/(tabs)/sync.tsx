@@ -1,54 +1,167 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useMobileAuth } from '../../src/auth/MobileAuthContext';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
+import { mobileApiRequest, MobileApiError } from '../../src/services/apiClient';
 import type { OutboxCommand } from '../../src/types/domain';
 
 export default function SyncAndAccountScreen() {
-  const { user, triggerSync, logout, store } = useMobileAuth();
+  const { user, idToken, isOnline, lastSyncedAt, triggerSync, refreshProfile, logout, store } =
+    useMobileAuth();
   const router = useRouter();
   const [outbox, setOutbox] = useState<OutboxCommand[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [fullName, setFullName] = useState(user?.fullName ?? '');
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   const loadOutbox = useCallback(async () => {
     if (!user) return;
-    setOutbox(await store.listOutbox(user.userId));
+    setRefreshing(true);
+    try {
+      setOutbox(await store.listOutbox(user.userId));
+    } finally {
+      setRefreshing(false);
+    }
   }, [user, store]);
 
   useEffect(() => {
     void loadOutbox();
   }, [loadOutbox]);
 
+  useEffect(() => {
+    if (user?.fullName) setFullName(user.fullName);
+  }, [user?.fullName]);
+
+  const handleSaveName = async () => {
+    if (!idToken || !fullName.trim()) return;
+    setStatusMsg(null);
+    try {
+      await mobileApiRequest('/users/me', {
+        method: 'PATCH',
+        token: idToken,
+        body: { fullName: fullName.trim() }
+      });
+      await refreshProfile();
+      setEditing(false);
+      setStatusMsg('Profile updated.');
+    } catch (err) {
+      setStatusMsg(err instanceof MobileApiError ? err.message : 'Unable to update profile.');
+    }
+  };
+
+  const initials = (user?.fullName ?? 'PT').slice(0, 2).toUpperCase();
+
   return (
     <View style={styles.container}>
       <OfflineBanner onManualSync={loadOutbox} />
+
       <View style={styles.card}>
-        <Text style={styles.name}>{user?.fullName}</Text>
-        <Text style={styles.role}>{user?.email} • {user?.role}</Text>
+        <View style={styles.profileRow}>
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>{initials}</Text>
+          </View>
+          <View style={styles.profileInfo}>
+            <Text style={styles.name}>{user?.fullName ?? 'PlaceTrack User'}</Text>
+            <View style={styles.emailRow}>
+              <Ionicons name="mail-outline" size={13} color="#64748b" />
+              <Text style={styles.email} numberOfLines={1}>
+                {user?.email}
+              </Text>
+            </View>
+            <View style={styles.pillsRow}>
+              <View style={styles.rolePill}>
+                <Ionicons name="shield-checkmark-outline" size={12} color="#4338ca" />
+                <Text style={styles.roleText}>
+                  {user?.role === 'TPO' ? 'TPO ADMIN' : user?.role}
+                </Text>
+              </View>
+              {user?.department && (
+                <Text style={styles.extraMeta}>
+                  {user.department} {user.cgpa !== undefined ? `• CGPA ${user.cgpa}` : ''}
+                </Text>
+              )}
+            </View>
+          </View>
+          {isOnline && (
+            <Pressable style={styles.editIconBtn} onPress={() => setEditing((v) => !v)}>
+              <Ionicons name={editing ? 'close' : 'create-outline'} size={18} color="#4f46e5" />
+            </Pressable>
+          )}
+        </View>
+
+        {editing && (
+          <View style={styles.editWrap}>
+            <TextInput
+              style={styles.input}
+              value={fullName}
+              onChangeText={setFullName}
+              placeholder="Full Name"
+            />
+            <Pressable style={styles.saveBtn} onPress={() => void handleSaveName()}>
+              <Text style={styles.btnText}>Save</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {statusMsg && <Text style={styles.statusMsg}>{statusMsg}</Text>}
+
+        <Text style={styles.syncMeta}>
+          Last synced: {lastSyncedAt ? new Date(lastSyncedAt).toLocaleString() : 'Never'}
+        </Text>
+
         <View style={styles.actions}>
-          <Pressable style={styles.syncBtn} onPress={() => void triggerSync().then(loadOutbox)}>
-            <Text style={styles.btnText}>Retry Sync Queue</Text>
+          <Pressable
+            style={({ pressed }) => [styles.syncBtn, pressed && styles.pressed]}
+            onPress={() => void triggerSync().then(loadOutbox)}
+          >
+            <Ionicons name="sync" size={16} color="#ffffff" />
+            <Text style={styles.btnText}>Sync Now</Text>
           </Pressable>
           <Pressable
-            style={styles.logoutBtn}
+            style={({ pressed }) => [styles.logoutBtn, pressed && styles.pressed]}
             onPress={() => {
               void logout().then(() => router.replace('/(auth)/login'));
             }}
           >
-            <Text style={styles.btnText}>Sign Out &amp; Clear Cache</Text>
+            <Ionicons name="log-out-outline" size={16} color="#ffffff" />
+            <Text style={styles.btnText}>Sign Out</Text>
           </Pressable>
         </View>
       </View>
 
-      <Text style={styles.sectionTitle}>SQLite Outbox Queue ({outbox.length})</Text>
+      <View style={styles.sectionHeader}>
+        <Ionicons name="server-outline" size={16} color="#334155" />
+        <Text style={styles.sectionTitle}>Pending Offline Actions ({outbox.length})</Text>
+      </View>
+
       <FlatList
         data={outbox}
         keyExtractor={(item) => item.id}
-        ListEmptyComponent={<Text style={styles.empty}>No queued offline mutations.</Text>}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={loadOutbox} tintColor="#4f46e5" />
+        }
+        ListEmptyComponent={
+          <View style={styles.emptyBox}>
+            <Ionicons name="checkmark-done-circle-outline" size={36} color="#94a3b8" />
+            <Text style={styles.emptyTitle}>Everything Synced</Text>
+            <Text style={styles.emptySub}>Pull down anytime to check pending items.</Text>
+          </View>
+        }
         renderItem={({ item }) => (
           <View style={styles.outboxItem}>
-            <Text style={styles.op}>{item.operationType} — {item.status}</Text>
-            <Text style={styles.meta}>Retries: {item.retryCount} • Key: {item.idempotencyKey.slice(0, 10)}</Text>
+            <View style={styles.outboxTop}>
+              <Text style={styles.op}>{item.operationType}</Text>
+              <Text style={styles.opBadge}>{item.status}</Text>
+            </View>
+            <View style={styles.metaRow}>
+              <Ionicons name="key-outline" size={12} color="#64748b" />
+              <Text style={styles.meta}>
+                Retries: {item.retryCount} • Key: {item.idempotencyKey.slice(0, 12)}
+              </Text>
+            </View>
             {item.lastError && <Text style={styles.err}>{item.lastError}</Text>}
           </View>
         )}
@@ -58,18 +171,108 @@ export default function SyncAndAccountScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 16, backgroundColor: '#f8fafc' },
-  card: { backgroundColor: '#fff', padding: 16, borderRadius: 12, marginBottom: 16, borderWidth: 1, borderColor: '#e2e8f0' },
-  name: { fontSize: 18, fontWeight: '700', color: '#0f172a' },
-  role: { fontSize: 13, color: '#475569', marginTop: 2 },
-  actions: { flexDirection: 'row', gap: 10, marginTop: 14 },
-  syncBtn: { flex: 1, backgroundColor: '#4f46e5', padding: 10, borderRadius: 8, alignItems: 'center' },
-  logoutBtn: { flex: 1, backgroundColor: '#e11d48', padding: 10, borderRadius: 8, alignItems: 'center' },
-  btnText: { color: '#fff', fontWeight: '700', fontSize: 12 },
-  sectionTitle: { fontSize: 15, fontWeight: '700', color: '#0f172a', marginBottom: 8 },
-  outboxItem: { backgroundColor: '#fff', padding: 12, borderRadius: 10, marginBottom: 8, borderWidth: 1, borderColor: '#e2e8f0' },
+  container: { flex: 1, paddingHorizontal: 16, paddingTop: 14, backgroundColor: '#f1f5f9' },
+  card: {
+    backgroundColor: '#ffffff',
+    padding: 16,
+    borderRadius: 16,
+    marginBottom: 18,
+    borderWidth: 1,
+    borderColor: '#e2e8f0'
+  },
+  profileRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatar: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    backgroundColor: '#4f46e5',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  avatarText: { fontSize: 18, fontWeight: '800', color: '#ffffff' },
+  profileInfo: { flex: 1 },
+  name: { fontSize: 17, fontWeight: '800', color: '#0f172a' },
+  emailRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  email: { fontSize: 12, color: '#475569', flex: 1 },
+  pillsRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
+  rolePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#eef2ff',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 99
+  },
+  roleText: { fontSize: 10, fontWeight: '800', color: '#4338ca' },
+  extraMeta: { fontSize: 11, color: '#64748b', fontWeight: '600' },
+  editIconBtn: { padding: 8, borderRadius: 10, backgroundColor: '#eef2ff' },
+  editWrap: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  input: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 13
+  },
+  saveBtn: {
+    backgroundColor: '#4f46e5',
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    justifyContent: 'center'
+  },
+  statusMsg: { marginTop: 8, fontSize: 12, color: '#047857', fontWeight: '600' },
+  syncMeta: { fontSize: 11, color: '#64748b', marginTop: 12 },
+  actions: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  syncBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 6,
+    backgroundColor: '#4f46e5',
+    paddingVertical: 11,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  logoutBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 6,
+    backgroundColor: '#e11d48',
+    paddingVertical: 11,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  pressed: { opacity: 0.85 },
+  btnText: { color: '#ffffff', fontWeight: '700', fontSize: 13 },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
+  sectionTitle: { fontSize: 14, fontWeight: '700', color: '#0f172a' },
+  outboxItem: {
+    backgroundColor: '#ffffff',
+    padding: 13,
+    borderRadius: 12,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: '#e2e8f0'
+  },
+  outboxTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   op: { fontSize: 13, fontWeight: '700', color: '#1e293b' },
-  meta: { fontSize: 11, color: '#64748b', marginTop: 2 },
-  err: { fontSize: 11, color: '#be123c', marginTop: 4 },
-  empty: { textAlign: 'center', color: '#64748b', marginTop: 24 }
+  opBadge: {
+    fontSize: 10,
+    fontWeight: '700',
+    backgroundColor: '#fef3c7',
+    color: '#92400e',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 99
+  },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
+  meta: { fontSize: 11, color: '#64748b' },
+  err: { fontSize: 11, color: '#be123c', marginTop: 6 },
+  emptyBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: 32, gap: 6 },
+  emptyTitle: { fontSize: 14, fontWeight: '700', color: '#334155' },
+  emptySub: { fontSize: 12, color: '#64748b', textAlign: 'center' }
 });

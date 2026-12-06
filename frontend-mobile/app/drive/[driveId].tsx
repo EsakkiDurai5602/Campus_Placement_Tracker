@@ -1,6 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMobileAuth } from '../../src/auth/MobileAuthContext';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
 import { mobileApiRequest, MobileApiError } from '../../src/services/apiClient';
@@ -14,6 +24,7 @@ export default function MobileDriveDetailScreen() {
   const [drive, setDrive] = useState<PlacementDrive | null>(null);
   const [coverNote, setCoverNote] = useState('');
   const [message, setMessage] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!user || !driveId) return;
@@ -34,26 +45,26 @@ export default function MobileDriveDetailScreen() {
   const handleApply = async () => {
     if (!user || !drive) return;
     setMessage(null);
+    setSubmitting(true);
 
-    if (isOnline && idToken) {
-      try {
-        await mobileApiRequest(`/drives/${drive.driveId}/applications`, {
-          method: 'POST',
-          token: idToken,
-          body: coverNote.trim() ? { coverNote: coverNote.trim() } : {}
-        });
-        router.replace('/(tabs)/applications');
-        return;
-      } catch (err) {
-        if (err instanceof MobileApiError && err.statusCode >= 400 && err.statusCode < 500) {
-          setMessage(err.message);
+    try {
+      if (isOnline && idToken) {
+        try {
+          await mobileApiRequest(`/drives/${drive.driveId}/applications`, {
+            method: 'POST',
+            token: idToken,
+            body: coverNote.trim() ? { coverNote: coverNote.trim() } : {}
+          });
+          router.replace('/(tabs)/applications');
           return;
+        } catch (err) {
+          if (err instanceof MobileApiError && err.statusCode >= 400 && err.statusCode < 500) {
+            setMessage(err.message);
+            return;
+          }
         }
       }
-    }
 
-    // Offline or transient network failure -> queue in SQLite outbox as PENDING_SYNC
-    try {
       await queueOfflineApplication({
         actorUserId: user.userId,
         drive,
@@ -63,51 +74,185 @@ export default function MobileDriveDetailScreen() {
       setMessage('Saved offline as PENDING_SYNC. It will automatically sync when online.');
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Unable to queue offline application.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
-    <View style={styles.container}>
-      <OfflineBanner />
-      {!drive ? (
-        <Text>Loading drive...</Text>
-      ) : (
-        <View style={styles.card}>
-          <Text style={styles.company}>{drive.companyName}</Text>
-          <Text style={styles.role}>{drive.roleTitle}</Text>
-          <Text style={styles.desc}>{drive.description}</Text>
-          <Text style={styles.meta}>Min CGPA: {drive.eligibility.minCgpa}</Text>
-          {user?.role === 'STUDENT' && (
-            <>
-              <TextInput
-                style={styles.input}
-                placeholder="Optional cover note"
-                value={coverNote}
-                onChangeText={setCoverNote}
-              />
-              <Pressable style={styles.btn} onPress={handleApply}>
-                <Text style={styles.btnText}>
-                  {isOnline ? 'Apply Now' : 'Queue Application Offline'}
+    <SafeAreaView style={styles.safe}>
+      <ScrollView contentContainerStyle={styles.container}>
+        <Pressable style={styles.backBtn} onPress={() => router.back()}>
+          <Ionicons name="arrow-back" size={18} color="#334155" />
+          <Text style={styles.backText}>Back to Drives</Text>
+        </Pressable>
+
+        <OfflineBanner />
+
+        {!drive ? (
+          <View style={styles.loadingBox}>
+            <ActivityIndicator color="#4f46e5" size="large" />
+            <Text style={styles.loadingText}>Loading placement drive...</Text>
+          </View>
+        ) : (
+          <View style={styles.card}>
+            <View style={styles.headerRow}>
+              <View style={styles.avatar}>
+                <Text style={styles.avatarText}>{drive.companyName.slice(0, 2).toUpperCase()}</Text>
+              </View>
+              <View style={styles.headerInfo}>
+                <Text style={styles.company}>{drive.companyName}</Text>
+                <Text style={styles.role}>{drive.roleTitle}</Text>
+              </View>
+            </View>
+
+            <Text style={styles.desc}>{drive.description}</Text>
+
+            <View style={styles.criteriaBox}>
+              <View style={styles.criteriaItem}>
+                <Ionicons name="school-outline" size={16} color="#4f46e5" />
+                <Text style={styles.criteriaText}>Min CGPA: {drive.eligibility.minCgpa}</Text>
+              </View>
+              <View style={styles.criteriaItem}>
+                <Ionicons name="layers-outline" size={16} color="#4f46e5" />
+                <Text style={styles.criteriaText}>
+                  Departments: {drive.eligibility.allowedDepartments.join(', ')}
                 </Text>
-              </Pressable>
-            </>
-          )}
-          {message && <Text style={styles.msg}>{message}</Text>}
-        </View>
-      )}
-    </View>
+              </View>
+              <View style={styles.criteriaItem}>
+                <Ionicons name="location-outline" size={16} color="#4f46e5" />
+                <Text style={styles.criteriaText}>Locations: {drive.locations.join(', ')}</Text>
+              </View>
+              <View style={styles.criteriaItem}>
+                <Ionicons name="calendar-outline" size={16} color="#4f46e5" />
+                <Text style={styles.criteriaText}>
+                  Deadline: {new Date(drive.closeAt).toLocaleDateString()}
+                </Text>
+              </View>
+            </View>
+
+            {user?.role === 'STUDENT' && (
+              <>
+                <Text style={styles.label}>Optional Cover Note</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Highlight relevant skills or project links..."
+                  placeholderTextColor="#94a3b8"
+                  multiline
+                  numberOfLines={3}
+                  value={coverNote}
+                  onChangeText={setCoverNote}
+                />
+                <Pressable
+                  style={({ pressed }) => [styles.btn, pressed && styles.pressed]}
+                  onPress={handleApply}
+                  disabled={submitting}
+                >
+                  {submitting ? (
+                    <ActivityIndicator color="#ffffff" size="small" />
+                  ) : (
+                    <>
+                      <Ionicons
+                        name={isOnline ? 'paper-plane-outline' : 'cloud-upload-outline'}
+                        size={18}
+                        color="#ffffff"
+                      />
+                      <Text style={styles.btnText}>
+                        {isOnline ? 'Apply Now' : 'Queue Application Offline'}
+                      </Text>
+                    </>
+                  )}
+                </Pressable>
+              </>
+            )}
+
+            {message && (
+              <View style={styles.msgBox}>
+                <Ionicons name="information-circle-outline" size={18} color="#92400e" />
+                <Text style={styles.msgText}>{message}</Text>
+              </View>
+            )}
+          </View>
+        )}
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 16, backgroundColor: '#f8fafc' },
-  card: { backgroundColor: '#fff', padding: 16, borderRadius: 12, borderWidth: 1, borderColor: '#e2e8f0' },
-  company: { fontSize: 20, fontWeight: '800', color: '#0f172a' },
-  role: { fontSize: 15, fontWeight: '600', color: '#4338ca', marginTop: 2 },
-  desc: { fontSize: 14, color: '#334155', marginTop: 10 },
-  meta: { fontSize: 12, color: '#64748b', marginTop: 8, marginBottom: 14 },
-  input: { borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 8, padding: 10, marginBottom: 12 },
-  btn: { backgroundColor: '#4f46e5', padding: 12, borderRadius: 8, alignItems: 'center' },
-  btnText: { color: '#fff', fontWeight: '700' },
-  msg: { marginTop: 12, fontSize: 13, color: '#0f172a', backgroundColor: '#fef3c7', padding: 10, borderRadius: 8 }
+  safe: { flex: 1, backgroundColor: '#f1f5f9' },
+  container: { padding: 16 },
+  backBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 12 },
+  backText: { fontSize: 14, fontWeight: '700', color: '#334155' },
+  loadingBox: { alignItems: 'center', paddingVertical: 48, gap: 10 },
+  loadingText: { fontSize: 13, color: '#64748b' },
+  card: {
+    backgroundColor: '#ffffff',
+    padding: 18,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#e2e8f0'
+  },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: '#eef2ff',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  avatarText: { fontSize: 16, fontWeight: '800', color: '#4338ca' },
+  headerInfo: { flex: 1 },
+  company: { fontSize: 19, fontWeight: '800', color: '#0f172a' },
+  role: { fontSize: 14, fontWeight: '600', color: '#4338ca', marginTop: 2 },
+  desc: { fontSize: 14, color: '#334155', lineHeight: 20, marginTop: 14 },
+  criteriaBox: {
+    backgroundColor: '#f8fafc',
+    borderRadius: 12,
+    padding: 12,
+    gap: 8,
+    marginTop: 14,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#e2e8f0'
+  },
+  criteriaItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  criteriaText: { fontSize: 13, color: '#1e293b', fontWeight: '500', flex: 1 },
+  label: { fontSize: 12, fontWeight: '700', color: '#334155', marginBottom: 6 },
+  input: {
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 12,
+    padding: 12,
+    minHeight: 74,
+    textAlignVertical: 'top',
+    marginBottom: 14,
+    fontSize: 14,
+    color: '#0f172a'
+  },
+  btn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#4f46e5',
+    paddingVertical: 14,
+    borderRadius: 12
+  },
+  pressed: { opacity: 0.88 },
+  btnText: { color: '#ffffff', fontWeight: '700', fontSize: 15 },
+  msgBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 14,
+    backgroundColor: '#fef3c7',
+    borderWidth: 1,
+    borderColor: '#fde68a',
+    padding: 12,
+    borderRadius: 12
+  },
+  msgText: { flex: 1, fontSize: 13, color: '#92400e', fontWeight: '500' }
 });

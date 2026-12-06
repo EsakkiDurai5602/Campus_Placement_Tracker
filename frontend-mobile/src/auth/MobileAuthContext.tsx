@@ -20,6 +20,7 @@ interface MobileAuthContextValue {
     refreshToken?: string;
   }) => Promise<UserProfile>;
   triggerSync: () => Promise<SyncRunSummary | null>;
+  refreshProfile: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -120,6 +121,12 @@ export function MobileAuthProvider({ children }: { children: React.ReactNode }) 
     []
   );
 
+  const refreshProfile = useCallback(async () => {
+    if (!idToken) return;
+    const me = await mobileApiRequest<UserProfile>('/auth/me', { token: idToken });
+    setUser(me.data);
+  }, [idToken]);
+
   const logout = useCallback(async () => {
     const actorId = user?.userId;
     await clearSecureSession();
@@ -142,6 +149,7 @@ export function MobileAuthProvider({ children }: { children: React.ReactNode }) 
         store: storeInstance,
         signInWithTokens,
         triggerSync,
+        refreshProfile,
         logout
       }}
     >
