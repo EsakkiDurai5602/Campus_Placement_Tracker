@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import NetInfo from '@react-native-community/netinfo';
 import { clearSecureSession, loadSecureSession, saveSecureSession } from '../auth/session';
+import { resolveStartupSession } from '../auth/restoreSession';
 import { expoSqlExecutor } from '../database/expoSqliteAdapter';
 import { OfflineStore } from '../database/offlineStore';
 import { mobileApiRequest } from '../services/apiClient';
@@ -46,27 +47,31 @@ export function MobileAuthProvider({ children }: { children: React.ReactNode }) 
     (async () => {
       try {
         await storeInstance.migrate();
-        const stored = await loadSecureSession();
-        if (!active || !stored) {
-          if (active) setLoading(false);
-          return;
-        }
-        setIdToken(stored.idToken);
-        setLastSyncedAt(await storeInstance.getLastSyncedAt(stored.actorUserId));
-        try {
-          const me = await mobileApiRequest<UserProfile>('/auth/me', { token: stored.idToken });
-          if (active) setUser(me.data);
-        } catch {
-          // Offline fallback retains authenticated actorId for cached view
-          if (active) {
-            setUser({
-              userId: stored.actorUserId,
-              email: 'offline-session',
-              fullName: 'Cached User',
-              role: 'STUDENT',
-              status: 'ACTIVE'
-            });
+        const restored = await resolveStartupSession({
+          loadSession: loadSecureSession,
+          saveSession: saveSecureSession,
+          clearSession: clearSecureSession,
+          fetchMe: async (token) => {
+            const me = await mobileApiRequest<UserProfile>('/auth/me', { token });
+            return me.data;
+          },
+          refreshTokens: async (refreshToken) => {
+            const refreshed = await mobileApiRequest<{ idToken: string; refreshToken?: string }>(
+              '/auth/refresh',
+              { method: 'POST', body: { refreshToken } }
+            );
+            return refreshed.data;
           }
+        });
+        if (!active) return;
+        if (restored.status === 'authenticated') {
+          setIdToken(restored.idToken);
+          setUser(restored.user);
+          setLastSyncedAt(await storeInstance.getLastSyncedAt(restored.user.userId));
+        } else {
+          setIdToken(null);
+          setUser(null);
+          setLastSyncedAt(null);
         }
       } finally {
         if (active) setLoading(false);
@@ -111,7 +116,8 @@ export function MobileAuthProvider({ children }: { children: React.ReactNode }) 
       await saveSecureSession({
         idToken: tokens.idToken,
         actorUserId: me.data.userId,
-        ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {})
+        ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
+        cachedProfile: me.data
       });
       setIdToken(tokens.idToken);
       setUser(me.data);
@@ -124,6 +130,13 @@ export function MobileAuthProvider({ children }: { children: React.ReactNode }) 
   const refreshProfile = useCallback(async () => {
     if (!idToken) return;
     const me = await mobileApiRequest<UserProfile>('/auth/me', { token: idToken });
+    const existing = await loadSecureSession();
+    await saveSecureSession({
+      idToken,
+      actorUserId: me.data.userId,
+      ...(existing?.refreshToken ? { refreshToken: existing.refreshToken } : {}),
+      cachedProfile: me.data
+    });
     setUser(me.data);
   }, [idToken]);
 

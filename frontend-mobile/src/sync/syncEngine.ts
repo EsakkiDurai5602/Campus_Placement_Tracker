@@ -43,6 +43,8 @@ export async function queueOfflineApplication(options: {
     applicationId: localAppId,
     driveId: options.drive.driveId,
     studentId: options.actorUserId,
+    companyName: options.drive.companyName,
+    roleTitle: options.drive.roleTitle,
     status: 'PENDING_SYNC',
     localSyncState: 'PENDING_SYNC',
     ...(options.coverNote ? { coverNote: options.coverNote } : {}),

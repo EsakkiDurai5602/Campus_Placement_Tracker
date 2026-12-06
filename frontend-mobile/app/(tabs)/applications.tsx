@@ -5,18 +5,28 @@ import { useRouter } from 'expo-router';
 import { useMobileAuth } from '../../src/auth/MobileAuthContext';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
 import { mobileApiRequest } from '../../src/services/apiClient';
-import type { MobileApplication } from '../../src/types/domain';
+import type { MobileApplication, PlacementDrive } from '../../src/types/domain';
+
+function toDriveMap(drives: PlacementDrive[]): Record<string, PlacementDrive> {
+  const map: Record<string, PlacementDrive> = {};
+  for (const drive of drives) {
+    map[drive.driveId] = drive;
+  }
+  return map;
+}
 
 export default function MobileApplicationsScreen() {
   const { user, idToken, isOnline, store } = useMobileAuth();
   const router = useRouter();
   const [apps, setApps] = useState<MobileApplication[]>([]);
+  const [driveMap, setDriveMap] = useState<Record<string, PlacementDrive>>({});
   const [refreshing, setRefreshing] = useState(false);
 
   const loadApps = useCallback(async () => {
     if (!user) return;
     setRefreshing(true);
     try {
+      let cachedDrives = await store.getCachedDrives(user.userId);
       if (isOnline && idToken && user.role === 'STUDENT') {
         const res = await mobileApiRequest<Array<Omit<MobileApplication, 'localSyncState'>>>(
           '/users/me/applications?limit=50',
@@ -24,9 +34,25 @@ export default function MobileApplicationsScreen() {
         );
         const mapped: MobileApplication[] = res.data.map((a) => ({ ...a, localSyncState: 'SYNCED' }));
         await store.saveSyncedApplications(user.userId, mapped, new Date().toISOString());
+
+        const knownIds = new Set(cachedDrives.map((d) => d.driveId));
+        const needsDriveLookup = mapped.some((a) => !a.companyName && !knownIds.has(a.driveId));
+        if (needsDriveLookup) {
+          try {
+            const driveRes = await mobileApiRequest<PlacementDrive[]>('/drives?limit=100', {
+              token: idToken
+            });
+            await store.saveDrives(user.userId, driveRes.data, new Date().toISOString());
+            cachedDrives = driveRes.data;
+          } catch {
+            // Keep existing cached drives if lookup fails
+          }
+        }
       }
+      setDriveMap(toDriveMap(cachedDrives));
       setApps(await store.getCachedApplications(user.userId));
     } catch {
+      setDriveMap(toDriveMap(await store.getCachedDrives(user.userId)));
       setApps(await store.getCachedApplications(user.userId));
     } finally {
       setRefreshing(false);
@@ -77,6 +103,14 @@ export default function MobileApplicationsScreen() {
           const isPending = item.localSyncState === 'PENDING_SYNC';
           const isOffered = item.status === 'OFFERED' || item.status === 'SELECTED';
           const isRejected = item.status === 'REJECTED' || item.status === 'WITHDRAWN';
+          const linkedDrive = driveMap[item.driveId];
+          const companyName = item.companyName ?? linkedDrive?.companyName;
+          const roleTitle = item.roleTitle ?? linkedDrive?.roleTitle;
+          const primaryTitle = companyName
+            ? roleTitle
+              ? `${companyName} — ${roleTitle}`
+              : companyName
+            : `Drive #${item.driveId.slice(0, 12)}`;
           return (
             <Pressable
               style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
@@ -107,7 +141,9 @@ export default function MobileApplicationsScreen() {
                         : '#4338ca'
                     }
                   />
-                  <Text style={styles.drive}>Drive #{item.driveId.slice(0, 12)}</Text>
+                  <Text style={styles.drive} numberOfLines={2}>
+                    {primaryTitle}
+                  </Text>
                 </View>
                 <Text
                   style={[
@@ -169,9 +205,9 @@ const styles = StyleSheet.create({
     borderColor: '#e2e8f0'
   },
   cardPressed: { backgroundColor: '#f8fafc' },
-  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 },
-  drive: { fontSize: 14, fontWeight: '700', color: '#0f172a' },
+  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, flexShrink: 1 },
+  drive: { fontSize: 14, fontWeight: '700', color: '#0f172a', flex: 1, flexShrink: 1 },
   badge: { fontSize: 10, fontWeight: '800', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99 },
   pending: { backgroundColor: '#fef3c7', color: '#92400e' },
   offered: { backgroundColor: '#dcfce7', color: '#15803d' },

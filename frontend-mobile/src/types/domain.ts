@@ -47,6 +47,8 @@ export interface MobileApplication {
   applicationId: string;
   driveId: string;
   studentId: string;
+  companyName?: string;
+  roleTitle?: string;
   status: ApplicationStatus | 'PENDING_SYNC';
   localSyncState: SyncState;
   coverNote?: string;

@@ -49,6 +49,8 @@ export interface Application {
   applicationId: string;
   driveId: string;
   studentId: string;
+  companyName?: string;
+  roleTitle?: string;
   studentEmail: string;
   studentName: string;
   studentDepartment?: string;

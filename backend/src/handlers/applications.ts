@@ -73,8 +73,26 @@ export function createApplicationsHandler(deps: ApplicationsHandlerDeps) {
           limit: query.limit,
           exclusiveStartKey
         });
+        const uniqueDriveIds = [...new Set(result.items.map((item) => item.driveId))];
+        const drivePairs = await Promise.all(
+          uniqueDriveIds.map(async (id) => {
+            const drive = await deps.driveRepo.getDriveById(id).catch(() => null);
+            return [id, drive] as const;
+          })
+        );
+        const driveMap = new Map(drivePairs);
+        const enriched = result.items.map((item) => {
+          const drive = driveMap.get(item.driveId);
+          return drive
+            ? {
+                ...item,
+                companyName: drive.companyName,
+                roleTitle: drive.roleTitle
+              }
+            : item;
+        });
         return jsonSuccess(
-          result.items,
+          enriched,
           {
             requestId,
             ...(result.lastEvaluatedKey

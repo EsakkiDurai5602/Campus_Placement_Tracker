@@ -24,7 +24,7 @@ import {
   SkeletonCard,
   StatusPill
 } from '@/components/ui/primitives';
-import type { Application, InterviewRound, OfferRecord } from '@/types/api';
+import type { Application, InterviewRound, OfferRecord, PlacementDrive } from '@/types/api';
 
 function ApplicationDetailsPanel({
   application,
@@ -121,6 +121,16 @@ export default function StudentApplicationsPage() {
     queryFn: () => apiRequest<Application[]>('/users/me/applications?limit=50', { token: idToken })
   });
 
+  const drivesLookupQuery = useQuery({
+    queryKey: ['drives', 'lookup'],
+    enabled: Boolean(idToken),
+    queryFn: () => apiRequest<PlacementDrive[]>('/drives?limit=100', { token: idToken })
+  });
+
+  const driveMap = new Map(
+    (drivesLookupQuery.data?.data ?? []).map((drive) => [drive.driveId, drive])
+  );
+
   const withdrawMutation = useMutation({
     mutationFn: (applicationId: string) =>
       apiRequest(`/applications/${applicationId}/status`, {
@@ -174,6 +184,14 @@ export default function StudentApplicationsPage() {
                 expandedId === app.applicationId ||
                 app.status === 'INTERVIEW_SCHEDULED' ||
                 app.status === 'OFFERED';
+              const linkedDrive = driveMap.get(app.driveId);
+              const companyName = app.companyName ?? linkedDrive?.companyName;
+              const roleTitle = app.roleTitle ?? linkedDrive?.roleTitle;
+              const driveLabel = companyName
+                ? roleTitle
+                  ? `${companyName} — ${roleTitle}`
+                  : companyName
+                : `Drive #${app.driveId.slice(0, 8)}`;
 
               return (
                 <Card key={app.applicationId}>
@@ -182,10 +200,10 @@ export default function StudentApplicationsPage() {
                       <div className="flex flex-wrap items-center gap-2">
                         <Link
                           href={`/student/drives/${app.driveId}`}
-                          className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-indigo-700 hover:underline"
+                          className="inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-700 hover:underline"
                         >
-                          {app.driveId}
-                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                          {driveLabel}
+                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                         </Link>
                         <StatusPill status={app.status} />
                       </div>

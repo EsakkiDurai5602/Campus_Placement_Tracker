@@ -84,6 +84,21 @@ export default function MobileLoginScreen() {
             </View>
           </View>
 
+          <View style={styles.modeTabs}>
+            <View style={[styles.modeTab, styles.modeTabActive]}>
+              <Ionicons name="log-in-outline" size={16} color="#ffffff" />
+              <Text style={[styles.modeTabText, styles.modeTabTextActive]}>Sign In</Text>
+            </View>
+            <Pressable
+              style={styles.modeTab}
+              onPress={() => router.replace('/(auth)/signup')}
+              accessibilityRole="button"
+            >
+              <Ionicons name="person-add-outline" size={16} color="#475569" />
+              <Text style={styles.modeTabText}>Sign Up</Text>
+            </Pressable>
+          </View>
+
           <View style={styles.card}>
             <Text style={styles.cardTitle}>
               {session ? 'Enter Verification Code' : 'Sign in with Email OTP'}
@@ -204,6 +219,32 @@ const styles = StyleSheet.create({
   },
   heading: { fontSize: 26, fontWeight: '800', color: '#0f172a', letterSpacing: -0.5 },
   tagline: { fontSize: 13, color: '#64748b', fontWeight: '500' },
+  modeTabs: {
+    flexDirection: 'row',
+    backgroundColor: '#e2e8f0',
+    borderRadius: 14,
+    padding: 4,
+    gap: 4,
+    marginBottom: 14
+  },
+  modeTab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 10
+  },
+  modeTabActive: {
+    backgroundColor: '#4f46e5',
+    shadowColor: '#4f46e5',
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 2
+  },
+  modeTabText: { fontSize: 14, fontWeight: '700', color: '#475569' },
+  modeTabTextActive: { color: '#ffffff' },
   card: {
     backgroundColor: '#ffffff',
     borderRadius: 18,
