@@ -21,9 +21,15 @@
       "expo-secure-store"
     ],
     "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
       "eas": {
-        "projectId": "REPLACE_WITH_EAS_PROJECT_ID"
+        "projectId": "ae138828-7327-437b-8a4e-f95670ccf739"
       }
-    }
+    },
+    "owner": "esakkidurai56"
   }
 }
