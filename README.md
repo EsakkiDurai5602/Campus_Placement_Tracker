@@ -13,16 +13,16 @@ It supports three independently authenticated and server-enforced roles:
 
 | Feature | Code & Unit Tests | Live AWS / Device Verification |
 | :--- | :--- | :--- |
-| Cognito Email OTP Signup & Login (`ESSENTIALS` + SES) | **Implemented** (`backend`, `frontend-web`, `frontend-mobile`) | Pending live AWS stack deploy |
-| Server-side RBAC & State Machines (`TPO`/`STUDENT`/`RECRUITER`) | **Implemented** (`rbac.ts`, `stateMachine.ts`) | Pending live E2E run |
-| Drive CRUD, Prefix Search, Filters & Cursor Pagination | **Implemented** (`drives.ts`, `driveRepository.ts`) | Pending live 1,100-record seed |
-| Atomic Single-Apply, Rounds & Offers | **Implemented** (`applications.ts`, `TransactWriteCommand`) | Pending live E2E run |
-| Real-Time Status Updates Without Manual Refresh | **Implemented** (API Gateway WebSocket + WS clients) | Pending live WS deploy |
-| In-App + Decoupled SES Email Notifications | **Implemented** (`notifications.ts`, `notificationService.ts`) | Pending SES verified sandbox |
-| Private S3 Upload (Multer 5 MB + Pre-Signed URLs) | **Implemented** (`documents.ts`, `fileValidation.ts`) | Pending live S3 test |
-| Razorpay Test-Mode Orders, Verify, Webhook & Refund | **Implemented** (`payments.ts`, `RazorpayTestPanel.tsx`) | Optional (requires Secrets Manager test keys) |
-| Immutable Audit Log & Dashboard Daily/Status Charts | **Implemented** (`auditRepository.ts`, `dashboard.ts`, Recharts) | Pending live stack deploy |
-| Mobile SQLite Offline Cache + Deterministic Outbox Sync | **Implemented** (`offlineStore.ts`, `syncEngine.ts`) | Pending EAS APK physical device test |
+| Cognito Email OTP Signup & Login (`ESSENTIALS` / `COGNITO_DEFAULT`) | **Implemented** (`backend`, `frontend-web`, `frontend-mobile`) | **Verified live** (`ap-southeast-2_E72UybJdX`, `COGNITO_DEFAULT` OTP confirmed) |
+| Server-side RBAC & State Machines (`TPO`/`STUDENT`/`RECRUITER`) | **Implemented** (`rbac.ts`, `stateMachine.ts`) | **Deployed** (`placetrack-dev` Lambdas + HTTP API; Postman E2E pending staff tokens) |
+| Drive CRUD, Prefix Search, Filters & Cursor Pagination | **Implemented** (`drives.ts`, `driveRepository.ts`) | **Verified live** (`placetrack-dev-data` seeded with `3,026` items: 50 drives, 100 students, 950 apps) |
+| Atomic Single-Apply, Rounds & Offers | **Implemented** (`applications.ts`, `TransactWriteCommand`) | **Deployed** (`placetrack-dev` live; E2E walkthrough pending) |
+| Real-Time Status Updates Without Manual Refresh | **Implemented** (API Gateway WebSocket + WS clients) | **Deployed** (`wss://1gam9n8qn7.execute-api.ap-southeast-2.amazonaws.com/dev` live) |
+| In-App + Decoupled SES Email Notifications | **Implemented** (`notifications.ts`, `notificationService.ts`) | **Deployed** (SES `saktivel6786@gmail.com` `SUCCESS` in `ap-southeast-2` sandbox) |
+| Private S3 Upload (Multer 5 MB + Pre-Signed URLs) | **Implemented** (`documents.ts`, `fileValidation.ts`) | **Deployed** (`placetrack-dev-documents-347347684472`, `BlockPublicAccess` all `true`) |
+| Razorpay Test-Mode Orders, Verify, Webhook & Refund | **Implemented** (`payments.ts`, `RazorpayTestPanel.tsx`) | Optional (requires Secrets Manager `rzp_test_*` keys) |
+| Immutable Audit Log & Dashboard Daily/Status Charts | **Implemented** (`auditRepository.ts`, `dashboard.ts`, Recharts) | **Deployed** (`placetrack-dev` live with seeded counters) |
+| Mobile SQLite Offline Cache + Deterministic Outbox Sync | **Implemented** (`offlineStore.ts`, `syncEngine.ts`) | **APK Built & Verified** (`95.72 MB`, SHA-256 verified; physical device airplane-mode test ready) |
 
 ---
 
@@ -48,7 +48,7 @@ cd Campus_Placement_Tracker
 
 cd backend; npm ci; cd ..
 cd frontend-web; npm ci; cd ..
-cd frontend-mobile; npm ci --legacy-peer-deps; cd ..
+cd frontend-mobile; npm ci; cd ..
 ```
 
 ### 2. Configure Public Environment Templates (Zero Secrets in `.env`)
@@ -56,13 +56,13 @@ Copy `.env.example` into `.env.local` for `frontend-web` and `.env` for `fronten
 
 ### 3. Run All Checks Locally
 ```powershell
-# Backend (TypeScript, ESLint, 56 Vitest tests + coverage)
+# Backend (TypeScript, ESLint, 56 Vitest tests across 17 files — 86.01% stmt/line coverage)
 cd backend; npm run build; npm run lint; npm run test:coverage; cd ..
 
-# Web (TypeScript, ESLint, Vitest, Production Next.js build)
+# Web (TypeScript, ESLint, 6 Vitest tests across 3 files, Production Next.js build)
 cd frontend-web; npm run typecheck; npm run lint; npm test; npm run build; cd ..
 
-# Mobile (TypeScript, ESLint, SQLite offline-sync tests)
+# Mobile (TypeScript, ESLint, 2 SQLite offline-sync Vitest tests)
 cd frontend-mobile; npm run typecheck; npm run lint; npm test; cd ..
 
 # AWS SAM validation & build
@@ -91,21 +91,28 @@ sam build --template-file infra/sam_template_prod.json --cached
 
 **How to use**:
 1. Open Postman -> **Import** both JSON files.
-2. Duplicate the environment example (do not commit filled tokens) and set `baseUrl` (`https://<ApiId>.execute-api.ap-south-1.amazonaws.com/api/v1`) and `cognitoClientId`.
+2. Duplicate the environment example (do not commit filled tokens) and set `baseUrl` (`https://698znehgx0.execute-api.ap-southeast-2.amazonaws.com/api/v1`) and `cognitoClientId` (`1mhepps4j6e43iane276bcq5cs`).
 3. Run `01 - Auth` (`Student Signup` -> `Confirm OTP` -> `Start Login` -> `Verify Login`), which auto-populates `studentToken`. Set `tpoToken` and `recruiterToken` from provisioned staff logins.
 4. Run the full collection (includes negative `400` role escalation, `401` missing token, `403` Student-to-TPO/Audit blocks, `409` duplicate apply, Multer upload, and `401` invalid Razorpay signature tests).
 
 ---
 
-## Deployment Links & Artifacts (Updated Only After Live Verification)
+## Deployment Links & Artifacts (Verified Live)
 - **GitHub Repository**: https://github.com/EsakkiDurai5602/Campus_Placement_Tracker
+- **AWS Region & Stack**: `ap-southeast-2` (Sydney — AWS account SCP `RegionFloor` region), CloudFormation/SAM stack `placetrack-dev`
+- **Live HTTP API Base URL**: https://698znehgx0.execute-api.ap-southeast-2.amazonaws.com/api/v1 (`GET /api/v1/health` -> `200 OK`)
+- **Live WebSocket URL**: `wss://1gam9n8qn7.execute-api.ap-southeast-2.amazonaws.com/dev`
+- **Cognito Pool & Client**: `ap-southeast-2_E72UybJdX` / `1mhepps4j6e43iane276bcq5cs`
+- **DynamoDB Table & Private S3 Bucket**: `placetrack-dev-data` (`3,026` seeded items) / `placetrack-dev-documents-347347684472` (`BlockPublicAccess` all `true`)
+- **Hosted Web URL (AWS Amplify)**: https://campus-placement-tracker.amplify.app/
+- **Android APK Download Folder (Google Drive)**: https://drive.google.com/drive/folders/1bnz9jutG1MR1g4d06KaS_L5u5yemsFEe?usp=sharing
+- **Expo EAS Build & Direct APK Artifact**: [EAS Build `fccba8ed`](https://expo.dev/accounts/esakkidurai56/projects/placetrack/builds/fccba8ed-d1fc-441c-860a-49b0a0e6638a) | [`PlaceTrack.apk` (`95.72 MB`)](https://expo.dev/artifacts/eas/kLyxUodtO1DcQOD1k89EVgM9IcW2bwmNJeuE6O8b60s.apk)
+- **Android APK SHA-256 Checksum**: `EE0D81B3BC04343B1496D486E094029920BF9AF03AAFBF581D47AF30B419606F`
 - **AWS Deployment Guide (Console + SAM)**: [docs/DEPLOYMENT_AWS.md](docs/DEPLOYMENT_AWS.md)
 - **Amplify Hosting Guide**: [docs/DEPLOYMENT_AMPLIFY.md](docs/DEPLOYMENT_AMPLIFY.md)
 - **Expo Android APK Guide**: [docs/DEPLOYMENT_MOBILE_APK.md](docs/DEPLOYMENT_MOBILE_APK.md)
 - **3-Minute Demo Script**: [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)
-- **Hosted Web URL**: *Pending AWS Amplify deployment (`docs/DEPLOYMENT_AMPLIFY.md`)*
-- **Android APK Link**: *Pending `eas build --platform android --profile preview` (`docs/DEPLOYMENT_MOBILE_APK.md`)*
-- **3-Minute Public Demo Link**: *Pending recording after live deployment (`docs/DEMO_SCRIPT.md`)*
+- **3-Minute Public Demo Link**: *Pending screen recording (`docs/DEMO_SCRIPT.md`)*
 
 ---
 
