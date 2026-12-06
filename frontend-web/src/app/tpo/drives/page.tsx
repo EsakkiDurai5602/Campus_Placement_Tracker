@@ -10,12 +10,13 @@ import { createDriveFormSchema } from '@/lib/validation/forms';
 import { useAuth } from '@/features/auth/AuthContext';
 import { RoleGuard } from '@/components/RoleGuard';
 import { Button, Card, ConfirmDialog, ErrorBanner, SkeletonCard, StatusPill } from '@/components/ui/primitives';
-import type { DriveStatus, PlacementDrive } from '@/types/api';
+import type { DriveStatus, PlacementDrive, UserProfile } from '@/types/api';
 
 export default function TpoDrivesPage() {
   const { idToken } = useAuth();
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<DriveStatus>('PUBLISHED');
+  const [selectedRecruiters, setSelectedRecruiters] = useState<string[]>([]);
   const [closeTarget, setCloseTarget] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -37,9 +38,19 @@ export default function TpoDrivesPage() {
     queryFn: () => apiRequest<PlacementDrive[]>(`/drives?status=${statusFilter}&limit=25`, { token: idToken })
   });
 
+  const recruitersQuery = useQuery({
+    queryKey: ['tpo', 'recruiters'],
+    enabled: Boolean(idToken),
+    queryFn: () => apiRequest<UserProfile[]>('/users?role=RECRUITER&limit=100', { token: idToken })
+  });
+
   const createMutation = useMutation({
-    mutationFn: (values: ReturnType<typeof createDriveFormSchema.parse>) =>
-      apiRequest<PlacementDrive>('/drives', {
+    mutationFn: (values: ReturnType<typeof createDriveFormSchema.parse>) => {
+      const manualIds = values.assignedRecruitersCsv
+        ? values.assignedRecruitersCsv.split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+      const mergedRecruiters = Array.from(new Set([...selectedRecruiters, ...manualIds]));
+      return apiRequest<PlacementDrive>('/drives', {
         method: 'POST',
         token: idToken,
         body: {
@@ -51,15 +62,15 @@ export default function TpoDrivesPage() {
             allowedDepartments: values.departmentsCsv.split(',').map((s) => s.trim()).filter(Boolean)
           },
           locations: values.locationsCsv.split(',').map((s) => s.trim()).filter(Boolean),
-          assignedRecruiterIds: values.assignedRecruitersCsv
-            ? values.assignedRecruitersCsv.split(',').map((s) => s.trim()).filter(Boolean)
-            : [],
+          assignedRecruiterIds: mergedRecruiters,
           openAt: new Date(values.openAt).toISOString(),
           closeAt: new Date(values.closeAt).toISOString()
         }
-      }),
+      });
+    },
     onSuccess: () => {
       form.reset();
+      setSelectedRecruiters([]);
       setStatusFilter('DRAFT');
       void queryClient.invalidateQueries({ queryKey: ['drives'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
@@ -131,8 +142,43 @@ export default function TpoDrivesPage() {
               <label htmlFor="drv-cgpa" className="block text-xs font-medium text-slate-700">Minimum CGPA</label>
               <input id="drv-cgpa" type="number" step="0.1" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" {...form.register('minCgpa')} />
             </div>
-            <div>
-              <label htmlFor="drv-recs" className="block text-xs font-medium text-slate-700">Recruiter IDs (optional)</label>
+            <div className="sm:col-span-2">
+              <span className="block text-xs font-medium text-slate-700">
+                Assign Provisioned Recruiters
+              </span>
+              {(recruitersQuery.data?.data ?? []).length === 0 ? (
+                <p className="mt-1 text-xs text-slate-500">
+                  No Recruiters provisioned yet — add one under <strong>Audit &amp; Staff</strong> or enter IDs below.
+                </p>
+              ) : (
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  {(recruitersQuery.data?.data ?? []).map((rec) => {
+                    const checked = selectedRecruiters.includes(rec.userId);
+                    return (
+                      <button
+                        key={rec.userId}
+                        type="button"
+                        onClick={() =>
+                          setSelectedRecruiters((prev) =>
+                            checked ? prev.filter((id) => id !== rec.userId) : [...prev, rec.userId]
+                          )
+                        }
+                        className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                          checked
+                            ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
+                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        {checked ? '✓ ' : ''}
+                        {rec.fullName} ({rec.email})
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <label htmlFor="drv-recs" className="mt-2 block text-[11px] font-medium text-slate-500">
+                Additional Recruiter IDs (optional comma-separated)
+              </label>
               <input id="drv-recs" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" {...form.register('assignedRecruitersCsv')} />
             </div>
             <div>
