@@ -251,13 +251,13 @@ export default function RecruiterDashboardPage() {
     }
   });
 
-  const handleDownloadResume = async (resumeDocId: string) => {
+  const handleDownloadResume = async (resumeDocId: string, applicationId: string) => {
     setError(null);
     try {
       const res = await apiRequest<{ downloadUrl: string }>(`/documents/${resumeDocId}/download-url`, {
         method: 'POST',
         token: idToken,
-        body: {}
+        body: { applicationId }
       });
       window.open(res.data.downloadUrl, '_blank', 'noopener,noreferrer');
     } catch (err) {
@@ -342,7 +342,7 @@ export default function RecruiterDashboardPage() {
                             {app.resumeDocId && (
                               <Button
                                 variant="secondary"
-                                onClick={() => void handleDownloadResume(app.resumeDocId!)}
+                                onClick={() => void handleDownloadResume(app.resumeDocId!, app.applicationId)}
                               >
                                 <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
                                 Resume
