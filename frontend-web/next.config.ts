@@ -15,7 +15,7 @@ const nextConfig: NextConfig = {
           {
             key: 'Content-Security-Policy',
             value:
-              "default-src 'self'; script-src 'self' 'unsafe-inline' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.execute-api.*.amazonaws.com wss://*.execute-api.*.amazonaws.com https://cognito-idp.*.amazonaws.com https://*.s3.*.amazonaws.com https://api.razorpay.com http://localhost:3001; frame-src https://api.razorpay.com;"
+              "default-src 'self'; script-src 'self' 'unsafe-inline' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://*.amazonaws.com wss://*.amazonaws.com https://api.razorpay.com http://localhost:3001; frame-src https://api.razorpay.com;"
           }
         ]
       }
