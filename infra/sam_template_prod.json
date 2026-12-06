@@ -10,7 +10,7 @@
       "Description": "Deployment environment suffix."
     },
     "AllowedWebOrigins": {
-      "Type": "String",
+      "Type": "CommaDelimitedList",
       "Default": "http://localhost:3000",
       "Description": "Comma-separated allowed web origins for API Gateway and S3 CORS."
     },
@@ -82,7 +82,7 @@
           "DYNAMODB_TABLE_NAME": { "Ref": "PlaceTrackTable" },
           "COGNITO_USER_POOL_ID": { "Ref": "PlaceTrackUserPool" },
           "COGNITO_CLIENT_ID": { "Ref": "PlaceTrackUserPoolClient" },
-          "ALLOWED_WEB_ORIGINS": { "Ref": "AllowedWebOrigins" },
+          "ALLOWED_WEB_ORIGINS": { "Fn::Join": [",", { "Ref": "AllowedWebOrigins" }] },
           "CURSOR_SIGNING_SALT": { "Ref": "CursorSigningSalt" },
           "SES_SENDER_EMAIL": { "Ref": "SesSenderEmail" },
           "DOCUMENTS_BUCKET_NAME": { "Ref": "PlaceTrackDocumentsBucket" },
@@ -132,9 +132,7 @@
         "CorsConfiguration": {
           "CorsRules": [
             {
-              "AllowedOrigins": {
-                "Fn::Split": [",", { "Ref": "AllowedWebOrigins" }]
-              },
+              "AllowedOrigins": { "Ref": "AllowedWebOrigins" },
               "AllowedMethods": ["GET", "PUT", "HEAD"],
               "AllowedHeaders": ["Content-Type", "x-amz-*"],
               "MaxAge": 300
@@ -304,9 +302,7 @@
       "Properties": {
         "StageName": "$default",
         "CorsConfiguration": {
-          "AllowOrigins": {
-            "Fn::Split": [",", { "Ref": "AllowedWebOrigins" }]
-          },
+          "AllowOrigins": { "Ref": "AllowedWebOrigins" },
           "AllowMethods": ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
           "AllowHeaders": ["Authorization", "Content-Type"]
         },
