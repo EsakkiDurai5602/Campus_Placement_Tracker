@@ -11,8 +11,8 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "audit:deps": "npm audit --audit-level=high",
-    "seed:dev": "node --experimental-strip-types src/scripts/runSeedCli.ts",
-    "seed:cleanup": "node --experimental-strip-types src/scripts/runSeedCli.ts --cleanup"
+    "seed:dev": "esbuild src/scripts/runSeedCli.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/runSeedCli.mjs && node dist/runSeedCli.mjs",
+    "seed:cleanup": "esbuild src/scripts/runSeedCli.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/runSeedCli.mjs && node dist/runSeedCli.mjs --cleanup"
   },
   "dependencies": {
     "@aws-sdk/client-apigatewaymanagementapi": "^3.750.0",
