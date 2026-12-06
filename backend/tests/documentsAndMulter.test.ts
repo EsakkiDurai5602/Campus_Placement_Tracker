@@ -381,5 +381,34 @@ describe('Private S3 Documents, Multer 5 MB Upload & Pre-Signed Access', () => {
     );
     expect(recRes.statusCode).toBe(200);
     expect(JSON.parse(recRes.body ?? '{}').data.downloadUrl).toBe('https://s3.signed.example/url');
+
+    // Assigned recruiter can also download pre-uploaded unlinked resume when application references resumeDocId
+    docRepo.getDocumentById.mockResolvedValueOnce({
+      documentId: 'doc-unlinked',
+      ownerUserId: 'stu-1',
+      purpose: 'RESUME',
+      s3Key: 'dev/users/stu-1/doc-unlinked/resume.pdf',
+      filename: 'resume.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: 2048,
+      status: 'READY',
+      createdAt: '2026-12-05T00:00:00Z'
+    });
+    applicationRepo.getApplicationById.mockResolvedValueOnce({
+      applicationId: 'app-1',
+      driveId: 'drv-1',
+      studentId: 'stu-1',
+      resumeDocId: 'doc-unlinked'
+    });
+    const fallbackRecRes = await handler(
+      makeEvent({
+        routeKey: 'POST /api/v1/documents/{documentId}/download-url',
+        rawPath: '/api/v1/documents/doc-unlinked/download-url',
+        pathParameters: { documentId: 'doc-unlinked' },
+        headers: { authorization: `Bearer ${rec1Token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ applicationId: 'app-1' })
+      })
+    );
+    expect(fallbackRecRes.statusCode).toBe(200);
   });
 });

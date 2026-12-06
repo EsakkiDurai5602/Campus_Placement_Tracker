@@ -266,11 +266,26 @@ export function createDocumentsHandler(deps: DocumentsHandlerDeps) {
           throw new ForbiddenError('You may only download your own documents.');
         }
         if (actor.role === 'RECRUITER' && doc.ownerUserId !== actor.userId) {
-          if (!doc.relatedEntityId) {
+          let bodyAppId: string | undefined;
+          if (event.body) {
+            try {
+              const parsed = parseJsonBody(event) as { applicationId?: unknown };
+              if (typeof parsed.applicationId === 'string' && parsed.applicationId.trim()) {
+                bodyAppId = parsed.applicationId.trim();
+              }
+            } catch {
+              // Ignore invalid/empty optional body when falling back
+            }
+          }
+          const targetAppId = doc.relatedEntityId ?? bodyAppId;
+          if (!targetAppId) {
             throw new ForbiddenError();
           }
-          const app = await deps.applicationRepo.getApplicationById(doc.relatedEntityId);
+          const app = await deps.applicationRepo.getApplicationById(targetAppId);
           if (!app) {
+            throw new ForbiddenError();
+          }
+          if (doc.relatedEntityId !== app.applicationId && app.resumeDocId !== doc.documentId) {
             throw new ForbiddenError();
           }
           const drive = await deps.driveRepo.getDriveById(app.driveId);

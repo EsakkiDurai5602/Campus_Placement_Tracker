@@ -76,4 +76,30 @@ export class DocumentRepository {
     }
     return res.Attributes as DocumentRecord;
   }
+
+  async linkRelatedEntity(
+    documentId: string,
+    ownerUserId: string,
+    relatedEntityId: string
+  ): Promise<void> {
+    const now = new Date().toISOString();
+    await this.docClient.send(
+      new UpdateCommand({
+        TableName: this.tableName,
+        Key: Keys.documentMeta(documentId),
+        UpdateExpression: 'SET #rel = :rel, #updatedAt = :updatedAt',
+        ConditionExpression: 'attribute_exists(PK) AND #owner = :owner',
+        ExpressionAttributeNames: {
+          '#rel': 'relatedEntityId',
+          '#updatedAt': 'updatedAt',
+          '#owner': 'ownerUserId'
+        },
+        ExpressionAttributeValues: {
+          ':rel': relatedEntityId,
+          ':updatedAt': now,
+          ':owner': ownerUserId
+        }
+      })
+    );
+  }
 }

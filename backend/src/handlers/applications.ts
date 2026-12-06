@@ -6,6 +6,7 @@ import { createCognitoJwtVerifier, type JwtVerifier } from '../auth/jwtVerifier.
 import { assertPermission, assertRecruiterDriveAccess } from '../auth/rbac.js';
 import { ApplicationRepository } from '../repositories/applicationRepository.js';
 import { DashboardRepository } from '../repositories/dashboardRepository.js';
+import { DocumentRepository } from '../repositories/documentRepository.js';
 import { getDynamoDocClient } from '../repositories/dynamoClient.js';
 import { DriveRepository } from '../repositories/driveRepository.js';
 import { NotificationRepository } from '../repositories/notificationRepository.js';
@@ -31,6 +32,7 @@ import { parseJsonBody, withHttpErrorBoundary } from './httpUtils.js';
 export interface ApplicationsHandlerDeps {
   userRepo: Pick<UserRepository, 'getUserById'>;
   driveRepo: Pick<DriveRepository, 'getDriveById'>;
+  docRepo?: Pick<DocumentRepository, 'linkRelatedEntity'>;
   applicationRepo: Pick<
     ApplicationRepository,
     | 'createApplication'
@@ -131,6 +133,10 @@ export function createApplicationsHandler(deps: ApplicationsHandlerDeps) {
           },
           requestId
         );
+
+        if (input.resumeDocId && deps.docRepo) {
+          await deps.docRepo.linkRelatedEntity(input.resumeDocId, student.userId, app.applicationId);
+        }
 
         await deps.dashboardRepo.incrementApplicationCreated(app.createdAt.slice(0, 10));
         await deps.notificationService.notifyUser({
@@ -450,6 +456,7 @@ export async function handler(
     defaultHandler = createApplicationsHandler({
       userRepo: new UserRepository(docClient, env.DYNAMODB_TABLE_NAME),
       driveRepo: new DriveRepository(docClient, env.DYNAMODB_TABLE_NAME),
+      docRepo: new DocumentRepository(docClient, env.DYNAMODB_TABLE_NAME),
       applicationRepo: new ApplicationRepository(docClient, env.DYNAMODB_TABLE_NAME),
       notificationService: new NotificationService(
         new NotificationRepository(docClient, env.DYNAMODB_TABLE_NAME),
