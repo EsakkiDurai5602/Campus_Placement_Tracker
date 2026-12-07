@@ -530,6 +530,26 @@ describe('Razorpay Test-Mode Payment Simulation & Webhooks', () => {
     expect(JSON.parse(cancelRes.body ?? '{}').data.status).toBe('CANCELLED');
     expect((activeSub as Record<string, unknown> | null)?.planId).toBe('starter_monthly');
 
+    // A FAILED order must stay FAILED even if Checkout fires ondismiss CANCELLED afterwards
+    await handler(
+      makeEvent({
+        routeKey: 'POST /api/v1/payments/cancel',
+        rawPath: '/api/v1/payments/cancel',
+        headers: { authorization: `Bearer ${token1}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ orderId: 'order_sub_2', status: 'FAILED', reason: 'Bank declined' })
+      })
+    );
+    const afterDismiss = await handler(
+      makeEvent({
+        routeKey: 'POST /api/v1/payments/cancel',
+        rawPath: '/api/v1/payments/cancel',
+        headers: { authorization: `Bearer ${token1}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ orderId: 'order_sub_2', status: 'CANCELLED', reason: 'Closed modal' })
+      })
+    );
+    expect(afterDismiss.statusCode).toBe(200);
+    expect(JSON.parse(afterDismiss.body ?? '{}').data.status).toBe('FAILED');
+
     // 6. History scoped to user + IDOR protection on /payments/:paymentId
     const historyRes = await handler(
       makeEvent({

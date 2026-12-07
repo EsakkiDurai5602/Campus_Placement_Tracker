@@ -313,29 +313,60 @@ export class PaymentRepository {
       exclusiveStartKey?: Record<string, unknown> | undefined;
     }
   ): Promise<{ items: PaymentOrder[]; lastEvaluatedKey?: Record<string, unknown> }> {
-    const res = await this.docClient.send(
-      new QueryCommand({
-        TableName: this.tableName,
-        KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
-        ExpressionAttributeValues: {
-          ':pk': `USER#${userId}`,
-          ':prefix': 'PAYMENT#',
-          ...(options.status ? { ':status': options.status } : {})
-        },
-        ...(options.status
-          ? {
-              FilterExpression: '#status = :status',
-              ExpressionAttributeNames: { '#status': 'status' }
-            }
-          : {}),
-        ScanIndexForward: false,
-        Limit: options.limit,
-        ExclusiveStartKey: options.exclusiveStartKey
-      })
-    );
+    if (!options.status) {
+      const res = await this.docClient.send(
+        new QueryCommand({
+          TableName: this.tableName,
+          KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+          ExpressionAttributeValues: {
+            ':pk': `USER#${userId}`,
+            ':prefix': 'PAYMENT#'
+          },
+          ScanIndexForward: false,
+          Limit: options.limit,
+          ExclusiveStartKey: options.exclusiveStartKey
+        })
+      );
+      return {
+        items: (res.Items ?? []) as PaymentOrder[],
+        ...(res.LastEvaluatedKey ? { lastEvaluatedKey: res.LastEvaluatedKey } : {})
+      };
+    }
+
+    const filterValues: Record<string, unknown> = {
+      ':pk': `USER#${userId}`,
+      ':prefix': 'PAYMENT#'
+    };
+    let filterExpression = '#status = :status';
+    if (options.status === 'SUCCESS') {
+      filterValues[':s1'] = 'SUCCESS';
+      filterValues[':s2'] = 'PAID';
+      filterExpression = '#status IN (:s1, :s2)';
+    } else {
+      filterValues[':status'] = options.status;
+    }
+
+    const collected: PaymentOrder[] = [];
+    let cursor = options.exclusiveStartKey;
+    do {
+      const res = await this.docClient.send(
+        new QueryCommand({
+          TableName: this.tableName,
+          KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+          FilterExpression: filterExpression,
+          ExpressionAttributeNames: { '#status': 'status' },
+          ExpressionAttributeValues: filterValues,
+          ScanIndexForward: false,
+          ExclusiveStartKey: cursor
+        })
+      );
+      collected.push(...((res.Items ?? []) as PaymentOrder[]));
+      cursor = res.LastEvaluatedKey;
+    } while (cursor && collected.length < options.limit);
+
     return {
-      items: (res.Items ?? []) as PaymentOrder[],
-      ...(res.LastEvaluatedKey ? { lastEvaluatedKey: res.LastEvaluatedKey } : {})
+      items: collected.slice(0, options.limit),
+      ...(cursor ? { lastEvaluatedKey: cursor } : {})
     };
   }
 

@@ -308,8 +308,11 @@ export class PaymentService {
     if (order.userId !== actor.userId && actor.role !== 'TPO') {
       throw new ForbiddenError();
     }
-    // Never downgrade a verified/paid/refunded order
+    // Never downgrade a verified/paid/refunded order or overwrite a failed attempt with cancelled
     if (TERMINAL_SUCCESS_STATUSES.has(order.status)) {
+      return order;
+    }
+    if (order.status === 'FAILED' && input.status === 'CANCELLED') {
       return order;
     }
 

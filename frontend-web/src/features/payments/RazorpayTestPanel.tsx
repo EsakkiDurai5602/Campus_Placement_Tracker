@@ -122,6 +122,8 @@ export function RazorpayTestPanel() {
         return;
       }
 
+      let attemptSettled = false;
+
       const razorpayPopup = new window.Razorpay({
         key: createdOrder.razorpayKeyId,
         amount: createdOrder.amountPaise,
@@ -135,6 +137,7 @@ export function RazorpayTestPanel() {
         },
         theme: { color: '#4f46e5' },
         handler: async (payment: RazorpayCheckoutResponse) => {
+          attemptSettled = true;
           setBusy(true);
           try {
             const verified = await apiRequest<PaymentOrder>('/payments/verify', {
@@ -180,6 +183,10 @@ export function RazorpayTestPanel() {
         },
         modal: {
           ondismiss: async () => {
+            if (attemptSettled) {
+              setBusy(false);
+              return;
+            }
             try {
               const cancelled = await apiRequest<PaymentOrder>('/payments/cancel', {
                 method: 'POST',
@@ -209,6 +216,7 @@ export function RazorpayTestPanel() {
       });
 
       razorpayPopup.on('payment.failed', async (failureRes) => {
+        attemptSettled = true;
         const desc = failureRes.error?.description ?? 'Razorpay test payment failed.';
         try {
           const failed = await apiRequest<PaymentOrder>('/payments/cancel', {
