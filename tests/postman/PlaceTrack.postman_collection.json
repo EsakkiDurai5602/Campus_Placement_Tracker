@@ -24,7 +24,10 @@
     { "key": "roundId", "value": "" },
     { "key": "notificationId", "value": "" },
     { "key": "documentId", "value": "" },
-    { "key": "paymentOrderId", "value": "" }
+    { "key": "paymentOrderId", "value": "" },
+    { "key": "paymentId", "value": "" },
+    { "key": "paymentSignature", "value": "" },
+    { "key": "webhookSignature", "value": "" }
   ],
   "item": [
     {
@@ -864,7 +867,10 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "if (pm.response.code === 201) { pm.collectionVariables.set('paymentOrderId', pm.response.json().data.orderId); }"
+                  "pm.test('Order created (201/200)', function () { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });",
+                  "const d = pm.response.json().data;",
+                  "pm.test('Test-mode Razorpay key returned without secret', function () { pm.expect(d.mode).to.eql('TEST'); pm.expect(d.razorpayKeyId).to.match(/^rzp_test_/); });",
+                  "if (d && d.orderId) { pm.collectionVariables.set('paymentOrderId', d.orderId); }"
                 ]
               }
             }
@@ -881,6 +887,33 @@
               "raw": "{\n  \"amountPaise\": 10000,\n  \"currency\": \"INR\",\n  \"purpose\": \"MOCK_PORTAL_VERIFICATION_DEPOSIT\"\n}"
             },
             "url": "{{baseUrl}}/payments/orders"
+          }
+        },
+        {
+          "name": "Verify Payment With Valid Signature (POST /payments/verify -> 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Valid signature verified (200)', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Order status updated to PAID', function () { pm.expect(pm.response.json().data.status).to.eql('PAID'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"{{paymentOrderId}}\",\n  \"paymentId\": \"{{paymentId}}\",\n  \"signature\": \"{{paymentSignature}}\",\n  \"amountPaise\": 10000,\n  \"currency\": \"INR\"\n}"
+            },
+            "url": "{{baseUrl}}/payments/verify"
           }
         },
         {
@@ -911,6 +944,18 @@
         },
         {
           "name": "Refund Test Payment (POST /payments/refunds)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Refund processed (200)', function () { pm.response.to.have.status(200); });",
+                  "pm.test('Status transitioned to refund state', function () { pm.expect(pm.response.json().data.status).to.be.oneOf(['REFUNDED', 'REFUND_PENDING']); });"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
