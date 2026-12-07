@@ -280,7 +280,12 @@ export async function handler(
     const env = getEnv();
     const docClient = getDynamoDocClient(env.AWS_REGION);
     defaultHandler = createPaymentsHandler({
-      getSecrets: () => loadRazorpayTestCredentials(env.AWS_REGION, env.PAYMENT_SECRET_ARN),
+      getSecrets: () =>
+        loadRazorpayTestCredentials(env.AWS_REGION, env.PAYMENT_SECRET_ARN, undefined, {
+          keyId: env.RAZORPAY_KEY_ID,
+          keySecret: env.RAZORPAY_KEY_SECRET,
+          webhookSecret: env.RAZORPAY_WEBHOOK_SECRET
+        }),
       fetchImpl: fetch,
       paymentRepo: new PaymentRepository(docClient, env.DYNAMODB_TABLE_NAME),
       userRepo: new UserRepository(docClient, env.DYNAMODB_TABLE_NAME),

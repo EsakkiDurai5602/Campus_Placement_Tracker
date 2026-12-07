@@ -39,10 +39,27 @@
       "Default": "",
       "Description": "Optional AWS Secrets Manager ARN for Razorpay test-mode credentials."
     },
+    "RazorpayKeyId": {
+      "Type": "String",
+      "Default": "",
+      "Description": "Optional Razorpay test key_id (rzp_test_*) when not using Secrets Manager."
+    },
+    "RazorpayKeySecret": {
+      "Type": "String",
+      "NoEcho": true,
+      "Default": "",
+      "Description": "Optional Razorpay test key_secret when not using Secrets Manager."
+    },
+    "RazorpayWebhookSecret": {
+      "Type": "String",
+      "NoEcho": true,
+      "Default": "",
+      "Description": "Optional Razorpay webhook secret when not using Secrets Manager."
+    },
     "CursorSigningSalt": {
       "Type": "String",
       "NoEcho": true,
-      "Default": "placetrack-dev-cursor-salt-change-me",
+      "MinLength": 16,
       "Description": "HMAC salt used to sign opaque DynamoDB pagination cursors."
     }
   },
@@ -86,7 +103,10 @@
           "CURSOR_SIGNING_SALT": { "Ref": "CursorSigningSalt" },
           "SES_SENDER_EMAIL": { "Ref": "SesSenderEmail" },
           "DOCUMENTS_BUCKET_NAME": { "Ref": "PlaceTrackDocumentsBucket" },
-          "PAYMENT_SECRET_ARN": { "Ref": "PaymentSecretArn" }
+          "PAYMENT_SECRET_ARN": { "Ref": "PaymentSecretArn" },
+          "RAZORPAY_KEY_ID": { "Ref": "RazorpayKeyId" },
+          "RAZORPAY_KEY_SECRET": { "Ref": "RazorpayKeySecret" },
+          "RAZORPAY_WEBHOOK_SECRET": { "Ref": "RazorpayWebhookSecret" }
         }
       }
     }
@@ -304,7 +324,7 @@
         "CorsConfiguration": {
           "AllowOrigins": { "Ref": "AllowedWebOrigins" },
           "AllowMethods": ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-          "AllowHeaders": ["Authorization", "Content-Type"]
+          "AllowHeaders": ["Authorization", "Content-Type", "Idempotency-Key"]
         },
         "DefaultRouteSettings": {
           "ThrottlingBurstLimit": 50,

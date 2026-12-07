@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { Alert, FlatList, Linking, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useMobileAuth } from '../../src/auth/MobileAuthContext';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
-import { mobileApiRequest } from '../../src/services/apiClient';
+import { mobileApiRequest, MobileApiError } from '../../src/services/apiClient';
 import type { MobileApplication, PlacementDrive } from '../../src/types/domain';
 
 function toDriveMap(drives: PlacementDrive[]): Record<string, PlacementDrive> {
@@ -62,6 +62,29 @@ export default function MobileApplicationsScreen() {
   useEffect(() => {
     void loadApps();
   }, [loadApps]);
+
+  const handleViewResume = async (resumeDocId: string, applicationId: string) => {
+    if (!isOnline || !idToken) {
+      Alert.alert('Offline', 'Connect to the internet to open your uploaded resume.');
+      return;
+    }
+    try {
+      const res = await mobileApiRequest<{ downloadUrl: string }>(
+        `/documents/${resumeDocId}/download-url`,
+        {
+          method: 'POST',
+          token: idToken,
+          body: { applicationId }
+        }
+      );
+      await Linking.openURL(res.data.downloadUrl);
+    } catch (err) {
+      Alert.alert(
+        'Resume Unavailable',
+        err instanceof MobileApiError ? err.message : 'Unable to generate resume link.'
+      );
+    }
+  };
 
   const pendingCount = apps.filter((a) => a.localSyncState === 'PENDING_SYNC').length;
 
@@ -172,7 +195,18 @@ export default function MobileApplicationsScreen() {
                     Updated {new Date(item.updatedAt).toLocaleString()}
                   </Text>
                 </View>
-                <Ionicons name="chevron-forward" size={14} color="#94a3b8" />
+                <View style={styles.footerActions}>
+                  {item.resumeDocId ? (
+                    <Pressable
+                      style={({ pressed }) => [styles.resumeBtn, pressed && styles.cardPressed]}
+                      onPress={() => void handleViewResume(item.resumeDocId!, item.applicationId)}
+                    >
+                      <Ionicons name="document-text-outline" size={13} color="#4338ca" />
+                      <Text style={styles.resumeBtnText}>View Resume</Text>
+                    </Pressable>
+                  ) : null}
+                  <Ionicons name="chevron-forward" size={14} color="#94a3b8" />
+                </View>
               </View>
             </Pressable>
           );
@@ -217,6 +251,17 @@ const styles = StyleSheet.create({
   footerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 },
   metaWrap: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   meta: { fontSize: 11, color: '#64748b' },
+  footerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  resumeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#eef2ff',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8
+  },
+  resumeBtnText: { fontSize: 11, fontWeight: '700', color: '#4338ca' },
   emptyBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: 48, gap: 6 },
   emptyTitle: { fontSize: 15, fontWeight: '700', color: '#334155', marginTop: 6 },
   emptySub: { fontSize: 12, color: '#64748b', textAlign: 'center' }

@@ -4,6 +4,7 @@ import type { APIGatewayProxyEventV2 } from 'aws-lambda';
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
 import { createCognitoJwtVerifier } from '../src/auth/jwtVerifier.js';
 import { createPaymentsHandler } from '../src/handlers/payments.js';
+import { loadRazorpayTestCredentials, resetRazorpaySecretsCache } from '../src/services/razorpaySecrets.js';
 import { resetEnvCache } from '../src/shared/env.js';
 
 function makeEvent(overrides: Partial<APIGatewayProxyEventV2> = {}): APIGatewayProxyEventV2 {
@@ -329,5 +330,29 @@ describe('Razorpay Test-Mode Payment Simulation & Webhooks', () => {
     );
     expect(dupWh.statusCode).toBe(200);
     expect(JSON.parse(dupWh.body ?? '{}').data.duplicate).toBe(true);
+  });
+
+  it('loads Razorpay test keys from .env fallback when secretArn is empty and rejects live keys', async () => {
+    resetRazorpaySecretsCache();
+    await expect(loadRazorpayTestCredentials(region, '')).rejects.toMatchObject({
+      code: 'PAYMENT_NOT_CONFIGURED',
+      statusCode: 503
+    });
+
+    resetRazorpaySecretsCache();
+    await expect(
+      loadRazorpayTestCredentials(region, '', undefined, {
+        keyId: 'rzp_live_forbidden',
+        keySecret: 'secret_12345678'
+      })
+    ).rejects.toThrow();
+
+    resetRazorpaySecretsCache();
+    const loaded = await loadRazorpayTestCredentials(region, '', undefined, {
+      keyId: 'rzp_test_env_123',
+      keySecret: 'env_secret_123456'
+    });
+    expect(loaded.keyId).toBe('rzp_test_env_123');
+    expect(loaded.keySecret).toBe('env_secret_123456');
   });
 });

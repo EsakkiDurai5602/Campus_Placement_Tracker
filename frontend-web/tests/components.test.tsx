@@ -2,6 +2,7 @@ import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { ConfirmDialog, ErrorBanner, StatusPill } from '@/components/ui/primitives';
+import { FeedbackProvider } from '@/components/ui/Feedback';
 import { Providers } from '@/features/auth/AuthContext';
 import LoginPage from '@/app/login/page';
 import SignupPage from '@/app/signup/page';
@@ -41,7 +42,9 @@ describe('PlaceTrack Web UI Components', () => {
 
     render(
       <Providers>
-        <LoginPage />
+        <FeedbackProvider>
+          <LoginPage />
+        </FeedbackProvider>
       </Providers>
     );
 
@@ -60,7 +63,13 @@ describe('PlaceTrack Web UI Components', () => {
       })
     );
 
-    render(<SignupPage />);
+    render(
+      <Providers>
+        <FeedbackProvider>
+          <SignupPage />
+        </FeedbackProvider>
+      </Providers>
+    );
 
     fireEvent.input(screen.getByLabelText('Full Name'), { target: { value: 'Esakki Durai' } });
     fireEvent.input(screen.getByLabelText('Email'), {
@@ -71,6 +80,36 @@ describe('PlaceTrack Web UI Components', () => {
 
     const otpInput = (await screen.findByLabelText('Email Verification OTP')) as HTMLInputElement;
     expect(otpInput.value).toBe('');
+    vi.unstubAllGlobals();
+  });
+
+  it('prevents logged-in users from seeing or using the LoginPage form', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url === '/api/auth/session') {
+          return { ok: true, json: async () => ({ authenticated: true, idToken: 'tok-123' }) };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: { userId: 'u-1', email: 's@test.edu', fullName: 'Active Student', role: 'STUDENT', status: 'ACTIVE' }
+          })
+        };
+      })
+    );
+
+    render(
+      <Providers>
+        <FeedbackProvider>
+          <LoginPage />
+        </FeedbackProvider>
+      </Providers>
+    );
+
+    expect(await screen.findByText(/Already signed in as/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send Email OTP' })).not.toBeInTheDocument();
     vi.unstubAllGlobals();
   });
 });

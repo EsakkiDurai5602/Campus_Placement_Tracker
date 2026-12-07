@@ -26,7 +26,8 @@ describe('Shared utilities', () => {
         DYNAMODB_TABLE_NAME: 'placetrack-dev-data',
         COGNITO_USER_POOL_ID: 'ap-south-1_abc123',
         COGNITO_CLIENT_ID: 'client123',
-        ALLOWED_WEB_ORIGINS: 'http://localhost:3000,https://app.placetrack.example'
+        ALLOWED_WEB_ORIGINS: 'http://localhost:3000,https://app.placetrack.example',
+        CURSOR_SIGNING_SALT: 'test-cursor-salt-1234'
       });
       expect(env.APP_ENV).toBe('dev');
       expect(env.AWS_REGION).toBe('ap-south-1');

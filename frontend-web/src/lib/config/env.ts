@@ -7,11 +7,8 @@ export function normalizePublicUrl(raw: string | undefined, fallback: string): s
 }
 
 export const publicConfig = {
-  awsRegion: (process.env.NEXT_PUBLIC_AWS_REGION ?? '').trim() || 'ap-south-1',
-  apiBaseUrl: normalizePublicUrl(
-    process.env.NEXT_PUBLIC_API_BASE_URL,
-    'http://localhost:3001/api/v1'
-  ),
+  awsRegion: (process.env.NEXT_PUBLIC_AWS_REGION ?? '').trim(),
+  apiBaseUrl: normalizePublicUrl(process.env.NEXT_PUBLIC_API_BASE_URL, ''),
   wsBaseUrl: normalizePublicUrl(process.env.NEXT_PUBLIC_WS_BASE_URL, ''),
   cognitoUserPoolId: (process.env.NEXT_PUBLIC_COGNITO_USER_POOL_ID ?? '').trim(),
   cognitoClientId: (process.env.NEXT_PUBLIC_COGNITO_CLIENT_ID ?? '').trim()

@@ -5,9 +5,8 @@ import Link from 'next/link';
 import {
   Award,
   CalendarClock,
-  ChevronDown,
-  ChevronUp,
   ExternalLink,
+  FileDown,
   FileText,
   Video
 } from 'lucide-react';
@@ -15,6 +14,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest, ApiClientError } from '@/lib/api/client';
 import { useAuth } from '@/features/auth/AuthContext';
 import { RoleGuard } from '@/components/RoleGuard';
+import { ModalDialog, useFeedback } from '@/components/ui/Feedback';
 import {
   Button,
   Card,
@@ -111,8 +111,9 @@ function ApplicationDetailsPanel({
 export default function StudentApplicationsPage() {
   const { idToken } = useAuth();
   const queryClient = useQueryClient();
+  const { showFeedback } = useFeedback();
   const [withdrawTarget, setWithdrawTarget] = useState<string | null>(null);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [detailsTarget, setDetailsTarget] = useState<Application | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
@@ -131,6 +132,26 @@ export default function StudentApplicationsPage() {
     (drivesLookupQuery.data?.data ?? []).map((drive) => [drive.driveId, drive])
   );
 
+  const handleViewResume = async (resumeDocId: string, applicationId: string) => {
+    setError(null);
+    try {
+      const res = await apiRequest<{ downloadUrl: string }>(
+        `/documents/${resumeDocId}/download-url`,
+        {
+          method: 'POST',
+          token: idToken,
+          body: { applicationId }
+        }
+      );
+      window.open(res.data.downloadUrl, '_blank', 'noopener,noreferrer');
+      showFeedback({ type: 'success', message: 'Opened uploaded resume in a new tab.' });
+    } catch (err) {
+      const msg = err instanceof ApiClientError ? err.message : 'Unable to open uploaded resume.';
+      setError(msg);
+      showFeedback({ type: 'error', message: msg });
+    }
+  };
+
   const withdrawMutation = useMutation({
     mutationFn: (applicationId: string) =>
       apiRequest(`/applications/${applicationId}/status`, {
@@ -141,10 +162,13 @@ export default function StudentApplicationsPage() {
     onSuccess: () => {
       setWithdrawTarget(null);
       void queryClient.invalidateQueries({ queryKey: ['applications'] });
+      showFeedback({ type: 'info', message: 'Application withdrawn.' });
     },
     onError: (err) => {
       setWithdrawTarget(null);
-      setError(err instanceof ApiClientError ? err.message : 'Withdrawal failed.');
+      const msg = err instanceof ApiClientError ? err.message : 'Withdrawal failed.';
+      setError(msg);
+      showFeedback({ type: 'error', message: msg });
     }
   });
 
@@ -180,10 +204,6 @@ export default function StudentApplicationsPage() {
                 'SHORTLISTED',
                 'INTERVIEW_SCHEDULED'
               ].includes(app.status);
-              const showAuto =
-                expandedId === app.applicationId ||
-                app.status === 'INTERVIEW_SCHEDULED' ||
-                app.status === 'OFFERED';
               const linkedDrive = driveMap.get(app.driveId);
               const companyName = app.companyName ?? linkedDrive?.companyName;
               const roleTitle = app.roleTitle ?? linkedDrive?.roleTitle;
@@ -214,17 +234,17 @@ export default function StudentApplicationsPage() {
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <Button
-                        variant="secondary"
-                        onClick={() =>
-                          setExpandedId(showAuto ? null : app.applicationId)
-                        }
-                      >
-                        {showAuto ? (
-                          <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-                        ) : (
-                          <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                        )}
+                      {app.resumeDocId && (
+                        <Button
+                          variant="secondary"
+                          onClick={() => void handleViewResume(app.resumeDocId!, app.applicationId)}
+                        >
+                          <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
+                          View Resume
+                        </Button>
+                      )}
+                      <Button variant="secondary" onClick={() => setDetailsTarget(app)}>
+                        <Video className="h-3.5 w-3.5" aria-hidden="true" />
                         Rounds &amp; Offer
                       </Button>
                       {canWithdraw && (
@@ -234,13 +254,24 @@ export default function StudentApplicationsPage() {
                       )}
                     </div>
                   </div>
-
-                  {showAuto && <ApplicationDetailsPanel application={app} idToken={idToken} />}
                 </Card>
               );
             })}
           </div>
         )}
+
+        <ModalDialog
+          open={Boolean(detailsTarget)}
+          title={
+            detailsTarget
+              ? `${detailsTarget.companyName ?? driveMap.get(detailsTarget.driveId)?.companyName ?? 'Application'} — Rounds & Offer`
+              : 'Application Details'
+          }
+          onClose={() => setDetailsTarget(null)}
+          maxWidthClass="max-w-2xl"
+        >
+          {detailsTarget && <ApplicationDetailsPanel application={detailsTarget} idToken={idToken} />}
+        </ModalDialog>
 
         <ConfirmDialog
           open={Boolean(withdrawTarget)}

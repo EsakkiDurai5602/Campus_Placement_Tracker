@@ -8,12 +8,13 @@ import {
   TextInput,
   View
 } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMobileAuth } from '../../src/auth/MobileAuthContext';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
-import { mobileApiRequest, MobileApiError } from '../../src/services/apiClient';
+import { mobileApiRequest, MobileApiError, mobileUploadMultipart } from '../../src/services/apiClient';
 import { queueOfflineApplication } from '../../src/sync/syncEngine';
 import type { PlacementDrive } from '../../src/types/domain';
 
@@ -23,6 +24,9 @@ export default function MobileDriveDetailScreen() {
   const router = useRouter();
   const [drive, setDrive] = useState<PlacementDrive | null>(null);
   const [coverNote, setCoverNote] = useState('');
+  const [resumeDocId, setResumeDocId] = useState<string | undefined>(undefined);
+  const [resumeName, setResumeName] = useState<string | null>(null);
+  const [uploadingResume, setUploadingResume] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -42,6 +46,46 @@ export default function MobileDriveDetailScreen() {
     })();
   }, [user, driveId, isOnline, idToken, store]);
 
+  const handleUploadResume = async () => {
+    if (!isOnline || !idToken) {
+      setMessage('Resume upload requires an active internet connection.');
+      return;
+    }
+    setMessage(null);
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: ['application/pdf', 'image/jpeg', 'image/png'],
+        copyToCacheDirectory: true
+      });
+      if (picked.canceled || !picked.assets[0]) return;
+      const asset = picked.assets[0];
+      if (asset.size && asset.size > 5 * 1024 * 1024) {
+        setMessage('Resume must be 5 MB or smaller.');
+        return;
+      }
+      setUploadingResume(true);
+      const formData = new FormData();
+      formData.append('purpose', 'RESUME');
+      formData.append('file', {
+        uri: asset.uri,
+        name: asset.name || 'resume.pdf',
+        type: asset.mimeType || 'application/pdf'
+      } as unknown as Blob);
+      const uploaded = await mobileUploadMultipart<{ documentId: string; filename: string }>(
+        '/documents/upload',
+        formData,
+        idToken
+      );
+      setResumeDocId(uploaded.data.documentId);
+      setResumeName(uploaded.data.filename);
+      setMessage(`Attached resume: ${uploaded.data.filename}`);
+    } catch (err) {
+      setMessage(err instanceof MobileApiError ? err.message : 'Resume upload failed.');
+    } finally {
+      setUploadingResume(false);
+    }
+  };
+
   const handleApply = async () => {
     if (!user || !drive) return;
     setMessage(null);
@@ -53,7 +97,10 @@ export default function MobileDriveDetailScreen() {
           await mobileApiRequest(`/drives/${drive.driveId}/applications`, {
             method: 'POST',
             token: idToken,
-            body: coverNote.trim() ? { coverNote: coverNote.trim() } : {}
+            body: {
+              ...(resumeDocId ? { resumeDocId } : {}),
+              ...(coverNote.trim() ? { coverNote: coverNote.trim() } : {})
+            }
           });
           router.replace('/(tabs)/applications');
           return;
@@ -133,6 +180,22 @@ export default function MobileDriveDetailScreen() {
 
             {user?.role === 'STUDENT' && (
               <>
+                <Pressable
+                  style={({ pressed }) => [styles.uploadBtn, pressed && styles.pressed]}
+                  onPress={handleUploadResume}
+                  disabled={uploadingResume}
+                >
+                  {uploadingResume ? (
+                    <ActivityIndicator color="#4338ca" size="small" />
+                  ) : (
+                    <>
+                      <Ionicons name="document-attach-outline" size={18} color="#4338ca" />
+                      <Text style={styles.uploadBtnText}>
+                        {resumeName ? `Attached: ${resumeName}` : 'Attach Resume (PDF/JPG/PNG)'}
+                      </Text>
+                    </>
+                  )}
+                </Pressable>
                 <Text style={styles.label}>Optional Cover Note</Text>
                 <TextInput
                   style={styles.input}
@@ -232,6 +295,20 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#0f172a'
   },
+  uploadBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#eef2ff',
+    borderWidth: 1,
+    borderColor: '#c7d2fe',
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    marginBottom: 14
+  },
+  uploadBtnText: { color: '#4338ca', fontWeight: '700', fontSize: 13 },
   btn: {
     flexDirection: 'row',
     alignItems: 'center',

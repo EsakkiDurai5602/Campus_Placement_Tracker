@@ -2,19 +2,53 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Calendar, GraduationCap, Layers, MapPin, Search } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight, Calendar, GraduationCap, Layers, MapPin, Search, Send } from 'lucide-react';
 import { apiRequest, ApiClientError } from '@/lib/api/client';
 import { useAuth } from '@/features/auth/AuthContext';
 import { RoleGuard } from '@/components/RoleGuard';
-import { Card, EmptyState, ErrorBanner, SkeletonCard, StatusPill } from '@/components/ui/primitives';
-import type { PlacementDrive } from '@/types/api';
+import { DocumentUploader } from '@/features/documents/DocumentUploader';
+import { ModalDialog, useFeedback } from '@/components/ui/Feedback';
+import { Button, Card, EmptyState, ErrorBanner, SkeletonCard, StatusPill } from '@/components/ui/primitives';
+import type { Application, PlacementDrive } from '@/types/api';
 
 export default function StudentDrivesPage() {
   const { idToken } = useAuth();
+  const queryClient = useQueryClient();
+  const { showFeedback } = useFeedback();
   const [companyPrefix, setCompanyPrefix] = useState('');
   const [department, setDepartment] = useState('');
   const [cursor, setCursor] = useState<string | undefined>(undefined);
+  const [applyTarget, setApplyTarget] = useState<PlacementDrive | null>(null);
+  const [resumeDocId, setResumeDocId] = useState<string | undefined>(undefined);
+  const [coverNote, setCoverNote] = useState('');
+  const [applyError, setApplyError] = useState<string | null>(null);
+
+  const quickApplyMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<Application>(`/drives/${applyTarget!.driveId}/applications`, {
+        method: 'POST',
+        token: idToken,
+        body: {
+          ...(resumeDocId ? { resumeDocId } : {}),
+          ...(coverNote.trim() ? { coverNote: coverNote.trim() } : {})
+        }
+      }),
+    onSuccess: () => {
+      const targetCompany = applyTarget?.companyName ?? 'drive';
+      setApplyTarget(null);
+      setResumeDocId(undefined);
+      setCoverNote('');
+      setApplyError(null);
+      void queryClient.invalidateQueries({ queryKey: ['applications'] });
+      showFeedback({ type: 'success', message: `Application submitted for ${targetCompany}!` });
+    },
+    onError: (err) => {
+      const msg = err instanceof ApiClientError ? err.message : 'Unable to submit application.';
+      setApplyError(msg);
+      showFeedback({ type: 'error', message: msg });
+    }
+  });
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['drives', 'student', companyPrefix, department, cursor],
@@ -125,13 +159,27 @@ export default function StudentDrivesPage() {
                       </p>
                     </div>
                   </div>
-                  <Link
-                    href={`/student/drives/${drive.driveId}`}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700"
-                  >
-                    View &amp; Apply
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </Link>
+                  <div className="flex gap-2">
+                    <Button
+                      className="flex-1"
+                      onClick={() => {
+                        setApplyTarget(drive);
+                        setResumeDocId(undefined);
+                        setCoverNote('');
+                        setApplyError(null);
+                      }}
+                    >
+                      <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                      Quick Apply
+                    </Button>
+                    <Link
+                      href={`/student/drives/${drive.driveId}`}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                    >
+                      Details
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Link>
+                  </div>
                 </Card>
               ))}
             </div>
@@ -157,6 +205,49 @@ export default function StudentDrivesPage() {
             </div>
           </>
         )}
+
+        <ModalDialog
+          open={Boolean(applyTarget)}
+          title={applyTarget ? `Apply — ${applyTarget.companyName} (${applyTarget.roleTitle})` : 'Apply'}
+          onClose={() => setApplyTarget(null)}
+        >
+          {applyTarget && (
+            <div className="space-y-4">
+              {applyError && <ErrorBanner message={applyError} />}
+              <DocumentUploader
+                purpose="RESUME"
+                onUploaded={(doc) => {
+                  setResumeDocId(doc.documentId);
+                  showFeedback({ type: 'success', message: `Uploaded resume "${doc.filename}".` });
+                }}
+              />
+              <div>
+                <label htmlFor="quick-cover-note" className="block text-sm font-medium text-slate-700">
+                  Cover Note (optional)
+                </label>
+                <textarea
+                  id="quick-cover-note"
+                  rows={3}
+                  value={coverNote}
+                  onChange={(e) => setCoverNote(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  placeholder="Highlight relevant projects or skills..."
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button variant="secondary" onClick={() => setApplyTarget(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  onClick={() => quickApplyMutation.mutate()}
+                  disabled={quickApplyMutation.isPending}
+                >
+                  {quickApplyMutation.isPending ? 'Submitting...' : 'Submit Application'}
+                </Button>
+              </div>
+            </div>
+          )}
+        </ModalDialog>
       </div>
     </RoleGuard>
   );

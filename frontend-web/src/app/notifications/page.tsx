@@ -5,12 +5,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/api/client';
 import { useAuth } from '@/features/auth/AuthContext';
 import { RoleGuard } from '@/components/RoleGuard';
+import { useFeedback } from '@/components/ui/Feedback';
 import { Button, Card, EmptyState, SkeletonCard } from '@/components/ui/primitives';
 import type { NotificationItem } from '@/types/api';
 
 export default function NotificationsPage() {
   const { idToken } = useAuth();
   const queryClient = useQueryClient();
+  const { showFeedback } = useFeedback();
 
   const { data, isLoading } = useQuery({
     queryKey: ['notifications'],
@@ -21,7 +23,10 @@ export default function NotificationsPage() {
   const markReadMutation = useMutation({
     mutationFn: (id: string) =>
       apiRequest(`/notifications/${id}/read`, { method: 'PATCH', token: idToken }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['notifications'] })
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      showFeedback({ type: 'success', message: 'Notification marked as read.' });
+    }
   });
 
   return (

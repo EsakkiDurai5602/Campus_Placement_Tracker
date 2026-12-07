@@ -1,6 +1,4 @@
-import Link from 'next/link';
 import {
-  ArrowRight,
   Briefcase,
   CheckCircle2,
   FileCheck2,
@@ -9,6 +7,7 @@ import {
   Sparkles,
   Wifi
 } from 'lucide-react';
+import { HomeHeroActions } from '@/features/auth/HomeHeroActions';
 import { Card } from '@/components/ui/primitives';
 
 export default function HomePage() {
@@ -28,21 +27,7 @@ export default function HomePage() {
             passwordless Cognito Email OTP, live WebSocket status updates, private S3 resumes, and
             Android offline SQLite sync.
           </p>
-          <div className="mt-6 flex flex-wrap gap-3">
-            <Link
-              href="/login"
-              className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-sm font-semibold text-indigo-700 shadow-xs transition hover:bg-indigo-50"
-            >
-              Sign in with Email OTP
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
-            <Link
-              href="/signup"
-              className="inline-flex items-center gap-2 rounded-xl border border-white/40 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20"
-            >
-              Student Registration
-            </Link>
-          </div>
+          <HomeHeroActions />
         </div>
       </section>
 

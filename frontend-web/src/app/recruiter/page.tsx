@@ -13,16 +13,19 @@ import {
 import { apiRequest, ApiClientError } from '@/lib/api/client';
 import { useAuth } from '@/features/auth/AuthContext';
 import { RoleGuard } from '@/components/RoleGuard';
+import { ModalDialog, useFeedback } from '@/components/ui/Feedback';
 import { Button, Card, EmptyState, ErrorBanner, SkeletonCard, StatusPill } from '@/components/ui/primitives';
 import type { Application, ApplicationStatus, InterviewRound, PlacementDrive } from '@/types/api';
 
 function ApplicantWorkflowPanel({
   application,
   idToken,
+  onSuccess,
   onError
 }: {
   application: Application;
   idToken: string | null;
+  onSuccess: (msg: string) => void;
   onError: (msg: string) => void;
 }) {
   const queryClient = useQueryClient();
@@ -59,6 +62,7 @@ function ApplicantWorkflowPanel({
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['applications'] });
       void queryClient.invalidateQueries({ queryKey: ['rounds', application.applicationId] });
+      onSuccess(`Scheduled Round ${roundNumber}: ${roundTitle}`);
     },
     onError: (err) => onError(err instanceof ApiClientError ? err.message : 'Failed to schedule round.')
   });
@@ -70,8 +74,10 @@ function ApplicantWorkflowPanel({
         token: idToken,
         body: { outcome }
       }),
-    onSuccess: () =>
-      void queryClient.invalidateQueries({ queryKey: ['rounds', application.applicationId] }),
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({ queryKey: ['rounds', application.applicationId] });
+      onSuccess(`Round marked as ${vars.outcome}.`);
+    },
     onError: (err) => onError(err instanceof ApiClientError ? err.message : 'Failed to update round.')
   });
 
@@ -86,7 +92,10 @@ function ApplicantWorkflowPanel({
           ...(offerNotes.trim() ? { notes: offerNotes.trim() } : {})
         }
       }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['applications'] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['applications'] });
+      onSuccess(`Official offer issued to ${application.studentName}.`);
+    },
     onError: (err) => onError(err instanceof ApiClientError ? err.message : 'Failed to issue offer.')
   });
 
@@ -215,8 +224,9 @@ function ApplicantWorkflowPanel({
 export default function RecruiterDashboardPage() {
   const { idToken } = useAuth();
   const queryClient = useQueryClient();
+  const { showFeedback } = useFeedback();
   const [selectedDriveId, setSelectedDriveId] = useState<string | null>(null);
-  const [expandedAppId, setExpandedAppId] = useState<string | null>(null);
+  const [workflowTarget, setWorkflowTarget] = useState<Application | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const drivesQuery = useQuery({
@@ -243,11 +253,14 @@ export default function RecruiterDashboardPage() {
         token: idToken,
         body: { status }
       }),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
       void queryClient.invalidateQueries({ queryKey: ['applications'] });
+      showFeedback({ type: 'success', message: `Applicant status updated to ${vars.status}.` });
     },
     onError: (err) => {
-      setError(err instanceof ApiClientError ? err.message : 'Status update failed.');
+      const msg = err instanceof ApiClientError ? err.message : 'Status update failed.';
+      setError(msg);
+      showFeedback({ type: 'error', message: msg });
     }
   });
 
@@ -260,8 +273,11 @@ export default function RecruiterDashboardPage() {
         body: { applicationId }
       });
       window.open(res.data.downloadUrl, '_blank', 'noopener,noreferrer');
+      showFeedback({ type: 'success', message: 'Opened candidate resume in a new tab.' });
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : 'Unable to fetch resume URL.');
+      const msg = err instanceof ApiClientError ? err.message : 'Unable to fetch resume URL.';
+      setError(msg);
+      showFeedback({ type: 'error', message: msg });
     }
   };
 
@@ -319,9 +335,7 @@ export default function RecruiterDashboardPage() {
                 <EmptyState title="No applicants yet" description="Applications will appear here as students apply." />
               ) : (
                 <div className="space-y-3">
-                  {applicantsQuery.data.data.map((app) => {
-                    const isExpanded = expandedAppId === app.applicationId;
-                    return (
+                  {applicantsQuery.data.data.map((app) => (
                       <div
                         key={app.applicationId}
                         className="rounded-xl border border-slate-200 p-4 transition hover:border-slate-300"
@@ -362,15 +376,13 @@ export default function RecruiterDashboardPage() {
                                 Shortlist
                               </Button>
                             )}
-                            {['SHORTLISTED', 'INTERVIEW_SCHEDULED', 'SELECTED'].includes(app.status) && (
+                            {['SHORTLISTED', 'INTERVIEW_SCHEDULED', 'SELECTED', 'OFFERED'].includes(app.status) && (
                               <Button
                                 variant="secondary"
-                                onClick={() =>
-                                  setExpandedAppId(isExpanded ? null : app.applicationId)
-                                }
+                                onClick={() => setWorkflowTarget(app)}
                               >
                                 <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
-                                {isExpanded ? 'Hide Rounds/Offer' : 'Rounds & Offer'}
+                                Rounds &amp; Offer
                               </Button>
                             )}
                             {['SHORTLISTED', 'INTERVIEW_SCHEDULED'].includes(app.status) && (
@@ -400,22 +412,35 @@ export default function RecruiterDashboardPage() {
                             )}
                           </div>
                         </div>
-
-                        {isExpanded && (
-                          <ApplicantWorkflowPanel
-                            application={app}
-                            idToken={idToken}
-                            onError={(msg) => setError(msg)}
-                          />
-                        )}
                       </div>
-                    );
-                  })}
+                  ))}
                 </div>
               )}
             </Card>
           </div>
         )}
+
+        <ModalDialog
+          open={Boolean(workflowTarget)}
+          title={workflowTarget ? `${workflowTarget.studentName} — Rounds & Offer` : 'Applicant Workflow'}
+          onClose={() => setWorkflowTarget(null)}
+          maxWidthClass="max-w-2xl"
+        >
+          {workflowTarget && (
+            <ApplicantWorkflowPanel
+              application={
+                applicantsQuery.data?.data.find((a) => a.applicationId === workflowTarget.applicationId) ??
+                workflowTarget
+              }
+              idToken={idToken}
+              onSuccess={(msg) => showFeedback({ type: 'success', message: msg })}
+              onError={(msg) => {
+                setError(msg);
+                showFeedback({ type: 'error', message: msg });
+              }}
+            />
+          )}
+        </ModalDialog>
       </div>
     </RoleGuard>
   );

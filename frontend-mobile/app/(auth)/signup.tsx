@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -13,10 +13,12 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { Link, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useMobileAuth } from '../../src/auth/MobileAuthContext';
 import { mobileApiRequest, MobileApiError } from '../../src/services/apiClient';
 
 export default function MobileSignupScreen() {
   const router = useRouter();
+  const { user, loading } = useMobileAuth();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [department, setDepartment] = useState('CSE');
@@ -25,6 +27,22 @@ export default function MobileSignupScreen() {
   const [otp, setOtp] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!loading && user) {
+      router.replace('/(tabs)/drives');
+    }
+  }, [loading, user, router]);
+
+  if (loading || user) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <View style={[styles.flex, { alignItems: 'center', justifyContent: 'center' }]}>
+          <ActivityIndicator size="large" color="#4f46e5" />
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   const handleSignup = async () => {
     setError(null);

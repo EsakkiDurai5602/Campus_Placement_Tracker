@@ -3,6 +3,7 @@ import { Inter } from 'next/font/google';
 import './globals.css';
 import { Providers } from '@/features/auth/AuthContext';
 import { AppShell } from '@/components/ui/AppShell';
+import { FeedbackProvider } from '@/components/ui/Feedback';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'swap' });
 
@@ -16,7 +17,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={inter.variable}>
       <body>
         <Providers>
-          <AppShell>{children}</AppShell>
+          <FeedbackProvider>
+            <AppShell>{children}</AppShell>
+          </FeedbackProvider>
         </Providers>
       </body>
     </html>

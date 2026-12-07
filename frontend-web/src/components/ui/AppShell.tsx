@@ -18,6 +18,7 @@ import {
   X
 } from 'lucide-react';
 import { useAuth } from '@/features/auth/AuthContext';
+import { publicConfig } from '@/lib/config/env';
 import { Button } from './primitives';
 
 interface NavItem {
@@ -170,7 +171,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">{children}</main>
       <footer className="mt-10 border-t border-slate-200 bg-white/70 py-4 text-center text-xs text-slate-500">
-        PlaceTrack Serverless SaaS • API Gateway, Lambda, DynamoDB, Cognito &amp; Private S3 (AWS ap-southeast-2)
+        PlaceTrack Serverless SaaS • API Gateway, Lambda, DynamoDB, Cognito &amp; Private S3
+        {publicConfig.awsRegion ? ` (AWS ${publicConfig.awsRegion})` : ''}
       </footer>
     </div>
   );

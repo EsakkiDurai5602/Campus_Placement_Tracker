@@ -5,7 +5,13 @@ import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/reac
 import { useRouter } from 'next/navigation';
 import { apiRequest } from '@/lib/api/client';
 import { connectRealtimeSocket } from '@/lib/api/wsClient';
-import type { UserProfile } from '@/types/api';
+import type { Role, UserProfile } from '@/types/api';
+
+export function getDashboardPathForRole(role: Role): '/tpo' | '/recruiter' | '/student' {
+  if (role === 'TPO') return '/tpo';
+  if (role === 'RECRUITER') return '/recruiter';
+  return '/student';
+}
 
 interface AuthContextValue {
   user: UserProfile | null;
@@ -147,4 +153,8 @@ export function useAuth(): AuthContextValue {
     throw new Error('useAuth must be used inside Providers');
   }
   return ctx;
+}
+
+export function useOptionalAuth(): AuthContextValue | null {
+  return useContext(AuthContext);
 }

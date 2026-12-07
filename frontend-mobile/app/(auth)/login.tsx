@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -18,12 +18,28 @@ import { mobileApiRequest, MobileApiError } from '../../src/services/apiClient';
 
 export default function MobileLoginScreen() {
   const router = useRouter();
-  const { signInWithTokens } = useMobileAuth();
+  const { user, loading, signInWithTokens } = useMobileAuth();
   const [email, setEmail] = useState('');
   const [session, setSession] = useState<string | null>(null);
   const [otp, setOtp] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!loading && user) {
+      router.replace('/(tabs)/drives');
+    }
+  }, [loading, user, router]);
+
+  if (loading || user) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <View style={[styles.flex, { alignItems: 'center', justifyContent: 'center' }]}>
+          <ActivityIndicator size="large" color="#4f46e5" />
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   const handleStart = async () => {
     if (!email.trim()) {

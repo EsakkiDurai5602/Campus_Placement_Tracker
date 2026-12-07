@@ -49,6 +49,7 @@ export interface MobileApplication {
   studentId: string;
   companyName?: string;
   roleTitle?: string;
+  resumeDocId?: string;
   status: ApplicationStatus | 'PENDING_SYNC';
   localSyncState: SyncState;
   coverNote?: string;

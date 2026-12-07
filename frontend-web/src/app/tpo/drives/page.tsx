@@ -9,13 +9,16 @@ import { apiRequest, ApiClientError } from '@/lib/api/client';
 import { createDriveFormSchema } from '@/lib/validation/forms';
 import { useAuth } from '@/features/auth/AuthContext';
 import { RoleGuard } from '@/components/RoleGuard';
+import { ModalDialog, useFeedback } from '@/components/ui/Feedback';
 import { Button, Card, ConfirmDialog, ErrorBanner, SkeletonCard, StatusPill } from '@/components/ui/primitives';
 import type { DriveStatus, PlacementDrive, UserProfile } from '@/types/api';
 
 export default function TpoDrivesPage() {
   const { idToken } = useAuth();
   const queryClient = useQueryClient();
+  const { showFeedback } = useFeedback();
   const [statusFilter, setStatusFilter] = useState<DriveStatus>('PUBLISHED');
+  const [createOpen, setCreateOpen] = useState(false);
   const [selectedRecruiters, setSelectedRecruiters] = useState<string[]>([]);
   const [closeTarget, setCloseTarget] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
@@ -71,22 +74,36 @@ export default function TpoDrivesPage() {
     onSuccess: () => {
       form.reset();
       setSelectedRecruiters([]);
+      setCreateOpen(false);
       setStatusFilter('DRAFT');
       void queryClient.invalidateQueries({ queryKey: ['drives'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      showFeedback({ type: 'success', message: 'Draft placement drive created.' });
     },
-    onError: (err) => setError(err instanceof ApiClientError ? err.message : 'Failed to create drive.')
+    onError: (err) => {
+      const msg = err instanceof ApiClientError ? err.message : 'Failed to create drive.';
+      setError(msg);
+      showFeedback({ type: 'error', message: msg });
+    }
   });
 
   const transitionMutation = useMutation({
     mutationFn: ({ driveId, action }: { driveId: string; action: 'publish' | 'close' }) =>
       apiRequest(`/drives/${driveId}/${action}`, { method: 'POST', token: idToken }),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
       setCloseTarget(null);
       void queryClient.invalidateQueries({ queryKey: ['drives'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      showFeedback({
+        type: 'success',
+        message: vars.action === 'publish' ? 'Drive published to students.' : 'Drive closed.'
+      });
     },
-    onError: (err) => setError(err instanceof ApiClientError ? err.message : 'Transition failed.')
+    onError: (err) => {
+      const msg = err instanceof ApiClientError ? err.message : 'Transition failed.';
+      setError(msg);
+      showFeedback({ type: 'error', message: msg });
+    }
   });
 
   const deleteMutation = useMutation({
@@ -96,21 +113,34 @@ export default function TpoDrivesPage() {
       setDeleteTarget(null);
       void queryClient.invalidateQueries({ queryKey: ['drives'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      showFeedback({ type: 'info', message: 'Placement drive archived.' });
     },
     onError: (err) => {
       setDeleteTarget(null);
-      setError(err instanceof ApiClientError ? err.message : 'Unable to remove drive.');
+      const msg = err instanceof ApiClientError ? err.message : 'Unable to remove drive.';
+      setError(msg);
+      showFeedback({ type: 'error', message: msg });
     }
   });
 
   return (
     <RoleGuard allowedRoles={['TPO']}>
       <div className="space-y-6">
-        <h1 className="text-2xl font-bold text-slate-900">Manage Placement Drives</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold text-slate-900">Manage Placement Drives</h1>
+          <Button onClick={() => setCreateOpen(true)}>
+            <PlusCircle className="h-4 w-4" aria-hidden="true" />
+            Create New Drive
+          </Button>
+        </div>
         {error && <ErrorBanner message={error} />}
 
-        <Card>
-          <h2 className="text-base font-semibold text-slate-900">Create New Drive (Draft)</h2>
+        <ModalDialog
+          open={createOpen}
+          title="Create New Placement Drive (Draft)"
+          onClose={() => setCreateOpen(false)}
+          maxWidthClass="max-w-2xl"
+        >
           <form
             onSubmit={form.handleSubmit((vals) => {
               setError(null);
@@ -196,7 +226,7 @@ export default function TpoDrivesPage() {
               </Button>
             </div>
           </form>
-        </Card>
+        </ModalDialog>
 
         <div className="flex flex-wrap gap-2">
           {(['DRAFT', 'PUBLISHED', 'CLOSED'] as DriveStatus[]).map((s) => (

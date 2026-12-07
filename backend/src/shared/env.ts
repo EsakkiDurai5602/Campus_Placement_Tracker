@@ -8,18 +8,21 @@ const envSchema = z.object({
   COGNITO_CLIENT_ID: z.string().min(1),
   ALLOWED_WEB_ORIGINS: z
     .string()
-    .default('http://localhost:3000')
+    .default('')
     .transform((raw) =>
       raw
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean)
     ),
-  CURSOR_SIGNING_SALT: z.string().min(8).default('placetrack-default-cursor-salt'),
-  SES_SENDER_EMAIL: z.string().email().default('noreply@example.com'),
+  CURSOR_SIGNING_SALT: z.string().min(8),
+  SES_SENDER_EMAIL: z.string().default(''),
   WS_API_ENDPOINT: z.string().default(''),
-  DOCUMENTS_BUCKET_NAME: z.string().default('placetrack-dev-documents'),
-  PAYMENT_SECRET_ARN: z.string().default('')
+  DOCUMENTS_BUCKET_NAME: z.string().default(''),
+  PAYMENT_SECRET_ARN: z.string().default(''),
+  RAZORPAY_KEY_ID: z.string().default(''),
+  RAZORPAY_KEY_SECRET: z.string().default(''),
+  RAZORPAY_WEBHOOK_SECRET: z.string().default('')
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

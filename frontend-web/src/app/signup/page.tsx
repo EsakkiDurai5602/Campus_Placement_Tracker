@@ -1,26 +1,48 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { KeyRound, Send, UserPlus } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { apiRequest, ApiClientError } from '@/lib/api/client';
+import { getDashboardPathForRole, useOptionalAuth } from '@/features/auth/AuthContext';
 import { otpFormSchema, signupFormSchema } from '@/lib/validation/forms';
 import { Button, Card, ErrorBanner } from '@/components/ui/primitives';
+import { useFeedback } from '@/components/ui/Feedback';
 
 export default function SignupPage() {
   const router = useRouter();
+  const auth = useOptionalAuth();
+  const { showFeedback } = useFeedback();
   const [step, setStep] = useState<'FORM' | 'OTP'>('FORM');
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (auth?.user) {
+      router.replace(getDashboardPathForRole(auth.user.role));
+    }
+  }, [auth?.user, router]);
 
   const form = useForm({
     resolver: zodResolver(signupFormSchema),
     defaultValues: { graduationYear: 2027, cgpa: 8.0 }
   });
   const otpForm = useForm({ resolver: zodResolver(otpFormSchema) });
+
+  if (auth?.user) {
+    return (
+      <div className="mx-auto max-w-md py-10">
+        <Card>
+          <p className="text-sm font-medium text-slate-700">
+            Already signed in as <strong>{auth.user.fullName}</strong>. Redirecting to your dashboard...
+          </p>
+        </Card>
+      </div>
+    );
+  }
 
   const onSignup = form.handleSubmit(async (values) => {
     setError(null);
@@ -30,6 +52,7 @@ export default function SignupPage() {
       otpForm.reset({ otp: '' });
       setStep('OTP');
       setInfo('Verification OTP sent to your email.');
+      showFeedback({ type: 'info', message: `Verification OTP sent to ${values.email}.` });
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Signup failed.');
     }
@@ -42,6 +65,7 @@ export default function SignupPage() {
         method: 'POST',
         body: { email, otp: values.otp }
       });
+      showFeedback({ type: 'success', message: 'Email verified! You can now sign in.' });
       router.push('/login');
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Invalid or expired OTP.');

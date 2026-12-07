@@ -13,20 +13,42 @@ const razorpaySecretSchema = z.object({
 
 export type RazorpayCredentials = z.infer<typeof razorpaySecretSchema>;
 
+export interface RazorpayEnvFallback {
+  keyId?: string;
+  keySecret?: string;
+  webhookSecret?: string;
+}
+
 let cachedSecrets: RazorpayCredentials | null = null;
+
+export function resetRazorpaySecretsCache(): void {
+  cachedSecrets = null;
+}
 
 export async function loadRazorpayTestCredentials(
   region: string,
   secretArn: string,
-  clientOverride?: SecretsManagerClient
+  clientOverride?: SecretsManagerClient,
+  envFallback?: RazorpayEnvFallback
 ): Promise<RazorpayCredentials> {
   if (cachedSecrets) {
     return cachedSecrets;
   }
   if (!secretArn) {
+    if (envFallback?.keyId?.trim() && envFallback?.keySecret?.trim()) {
+      const parsedEnv = razorpaySecretSchema.parse({
+        keyId: envFallback.keyId.trim(),
+        keySecret: envFallback.keySecret.trim(),
+        ...(envFallback.webhookSecret?.trim()
+          ? { webhookSecret: envFallback.webhookSecret.trim() }
+          : {})
+      });
+      cachedSecrets = parsedEnv;
+      return parsedEnv;
+    }
     throw new AppError(
       'PAYMENT_NOT_CONFIGURED',
-      'Razorpay test-mode credentials ARN is not configured in this environment.',
+      'Razorpay test-mode credentials are not configured. Set PAYMENT_SECRET_ARN or RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET in .env.',
       503
     );
   }

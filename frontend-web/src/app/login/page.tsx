@@ -1,25 +1,45 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { KeyRound, Mail, ShieldCheck } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { apiRequest, ApiClientError } from '@/lib/api/client';
 import { loginEmailSchema, otpFormSchema } from '@/lib/validation/forms';
-import { useAuth } from '@/features/auth/AuthContext';
+import { getDashboardPathForRole, useAuth } from '@/features/auth/AuthContext';
 import { Button, Card, ErrorBanner } from '@/components/ui/primitives';
+import { useFeedback } from '@/components/ui/Feedback';
 
 export default function LoginPage() {
   const router = useRouter();
-  const { setSessionTokens } = useAuth();
+  const { user, setSessionTokens } = useAuth();
+  const { showFeedback } = useFeedback();
   const [step, setStep] = useState<'EMAIL' | 'OTP'>('EMAIL');
   const [email, setEmail] = useState('');
   const [session, setSession] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (user) {
+      router.replace(getDashboardPathForRole(user.role));
+    }
+  }, [user, router]);
+
   const emailForm = useForm({ resolver: zodResolver(loginEmailSchema) });
   const otpForm = useForm({ resolver: zodResolver(otpFormSchema) });
+
+  if (user) {
+    return (
+      <div className="mx-auto max-w-md py-10">
+        <Card>
+          <p className="text-sm font-medium text-slate-700">
+            Already signed in as <strong>{user.fullName}</strong>. Redirecting to your dashboard...
+          </p>
+        </Card>
+      </div>
+    );
+  }
 
   const onStartLogin = emailForm.handleSubmit(async (values) => {
     setError(null);
@@ -32,6 +52,7 @@ export default function LoginPage() {
       setSession(res.data.session);
       otpForm.reset({ otp: '' });
       setStep('OTP');
+      showFeedback({ type: 'info', message: `OTP sent to ${values.email}.` });
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to send OTP.');
     }
@@ -52,9 +73,8 @@ export default function LoginPage() {
       const me = await apiRequest<{ role: 'TPO' | 'RECRUITER' | 'STUDENT' }>('/auth/me', {
         token: res.data.idToken
       });
-      if (me.data.role === 'TPO') router.push('/tpo');
-      else if (me.data.role === 'RECRUITER') router.push('/recruiter');
-      else router.push('/student');
+      showFeedback({ type: 'success', message: 'Signed in successfully.' });
+      router.replace(getDashboardPathForRole(me.data.role));
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Invalid or expired OTP.');
     }

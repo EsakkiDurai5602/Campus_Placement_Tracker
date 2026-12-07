@@ -8,11 +8,14 @@ function getArg(flag: string): string | undefined {
 
 async function main() {
   const mode = process.argv.includes('--cleanup') ? 'cleanup' : 'seed';
-  const region = getArg('--region') ?? process.env.AWS_REGION ?? 'ap-south-1';
+  const region = getArg('--region') ?? process.env.AWS_REGION;
   const tableName = getArg('--table') ?? process.env.DYNAMODB_TABLE_NAME;
   const environment = getArg('--env') ?? process.env.APP_ENV ?? 'dev';
   const confirm = process.argv.includes('--confirm');
 
+  if (!region) {
+    throw new Error('Pass --region <AwsRegion> (or set AWS_REGION in .env).');
+  }
   if (!tableName) {
     throw new Error('Pass --table <DynamoDBTableName> (or set DYNAMODB_TABLE_NAME).');
   }
