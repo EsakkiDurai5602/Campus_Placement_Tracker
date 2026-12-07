@@ -110,17 +110,62 @@ export interface DocumentRecord {
   createdAt: string;
 }
 
+export type PaymentStatus =
+  | 'CREATED'
+  | 'PENDING'
+  | 'SUCCESS'
+  | 'PAID'
+  | 'FAILED'
+  | 'CANCELLED'
+  | 'REFUND_PENDING'
+  | 'REFUNDED';
+
+export interface SubscriptionPlan {
+  planId: string;
+  name: string;
+  durationDays: number;
+  amountPaise: number;
+  currency: 'INR';
+  description: string;
+  features: string[];
+}
+
+export interface SubscriptionRecord {
+  userId: string;
+  planId: string;
+  planName: string;
+  durationDays: number;
+  status: 'ACTIVE' | 'EXPIRED';
+  activatedAt: string;
+  expiresAt: string;
+  lastTransactionId: string;
+  lastOrderId: string;
+  updatedAt: string;
+}
+
 export interface PaymentOrder {
   orderId: string;
+  transactionId?: string;
+  userId?: string;
   amountPaise: number;
   currency: string;
   purpose: string;
-  status: 'CREATED' | 'PAID' | 'FAILED' | 'REFUND_PENDING' | 'REFUNDED';
+  planId?: string;
+  planName?: string;
+  durationDays?: number;
+  status: PaymentStatus;
   razorpayKeyId?: string;
   paymentId?: string;
+  paymentMethod?: string;
   refundId?: string;
+  failureReason?: string;
+  activatedAt?: string;
+  expiresAt?: string;
+  subscription?: SubscriptionRecord | null;
+  alreadyVerified?: boolean;
   mode?: 'TEST';
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface DashboardSummary {

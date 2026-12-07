@@ -47,6 +47,7 @@ describe('Milestone 4 Repositories & Secrets Loader', () => {
       .mockResolvedValueOnce({}) // saveOrder
       .mockResolvedValueOnce({ Item: { orderId: 'ord-1' } }) // getIdempotentOrder -> GetCommand idem
       .mockResolvedValueOnce({ Item: { orderId: 'ord-1', status: 'CREATED' } }) // getOrderById
+      .mockResolvedValueOnce({ Item: { orderId: 'ord-1', userId: 'u1', status: 'CREATED' } }) // updateOrderState -> getOrderById
       .mockResolvedValueOnce({ Attributes: { orderId: 'ord-1', status: 'PAID', paymentId: 'pay-1' } }) // update
       .mockResolvedValueOnce({}) // claimWebhookEvent #1
       .mockRejectedValueOnce(Object.assign(new Error('dup'), { name: 'ConditionalCheckFailedException' })); // dup webhook
@@ -93,5 +94,75 @@ describe('Milestone 4 Repositories & Secrets Loader', () => {
     };
     const creds = await loadRazorpayTestCredentials('ap-south-1', 'arn:aws:secretsmanager:test', smClient as never);
     expect(creds.keyId).toBe('rzp_test_12345');
+  });
+
+  it('PaymentRepository atomically completes payment + activates subscription and queries user history', async () => {
+    const docClient = { send: vi.fn() };
+    docClient.send
+      .mockResolvedValueOnce({}) // completePaymentAndActivateSubscription TransactWriteCommand
+      .mockResolvedValueOnce({
+        Item: { orderId: 'ord-sub-1', transactionId: 'TXN-1', userId: 'u1', status: 'SUCCESS' }
+      }) // getOrderById refresh
+      .mockResolvedValueOnce({
+        Items: [{ orderId: 'ord-sub-1', transactionId: 'TXN-1', userId: 'u1', status: 'SUCCESS' }]
+      }) // listPaymentsByUser
+      .mockResolvedValueOnce({
+        Item: {
+          userId: 'u1',
+          planId: 'starter_monthly',
+          planName: 'Placement Pro Monthly',
+          durationDays: 30,
+          status: 'ACTIVE',
+          activatedAt: '2026-12-07T00:00:00Z',
+          expiresAt: '2099-01-01T00:00:00Z',
+          lastTransactionId: 'TXN-1',
+          lastOrderId: 'ord-sub-1',
+          updatedAt: '2026-12-07T00:00:00Z'
+        }
+      }); // getSubscriptionByUser
+
+    const repo = new PaymentRepository(docClient as never, 'tbl');
+    const committed = await repo.completePaymentAndActivateSubscription({
+      order: {
+        orderId: 'ord-sub-1',
+        transactionId: 'TXN-1',
+        userId: 'u1',
+        amountPaise: 19900,
+        currency: 'INR',
+        purpose: 'SUBSCRIPTION_STARTER_MONTHLY',
+        planId: 'starter_monthly',
+        planName: 'Placement Pro Monthly',
+        durationDays: 30,
+        status: 'CREATED',
+        createdAt: '2026-12-07T00:00:00Z',
+        updatedAt: '2026-12-07T00:00:00Z'
+      },
+      status: 'SUCCESS',
+      paymentId: 'pay_sub_1',
+      paymentMethod: 'UPI',
+      subscription: {
+        userId: 'u1',
+        planId: 'starter_monthly',
+        planName: 'Placement Pro Monthly',
+        durationDays: 30,
+        status: 'ACTIVE',
+        activatedAt: '2026-12-07T00:00:00Z',
+        expiresAt: '2099-01-01T00:00:00Z',
+        lastTransactionId: 'TXN-1',
+        lastOrderId: 'ord-sub-1',
+        updatedAt: '2026-12-07T00:00:00Z'
+      }
+    });
+
+    expect(docClient.send.mock.calls[0]?.[0]).toBeInstanceOf(TransactWriteCommand);
+    expect(committed.alreadyProcessed).toBe(false);
+    expect(committed.order.status).toBe('SUCCESS');
+
+    const history = await repo.listPaymentsByUser('u1', { limit: 10, status: 'SUCCESS' });
+    expect(history.items).toHaveLength(1);
+
+    const sub = await repo.getSubscriptionByUser('u1');
+    expect(sub?.status).toBe('ACTIVE');
+    expect(sub?.planId).toBe('starter_monthly');
   });
 });

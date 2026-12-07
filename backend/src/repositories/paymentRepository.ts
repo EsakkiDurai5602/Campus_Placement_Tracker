@@ -1,13 +1,50 @@
 import {
   GetCommand,
   PutCommand,
+  QueryCommand,
   TransactWriteCommand,
   UpdateCommand,
   type DynamoDBDocumentClient
 } from '@aws-sdk/lib-dynamodb';
 import { NotFoundError } from '../shared/errors.js';
-import type { PaymentOrder, PaymentStatus } from '../types/domain.js';
+import type { PaymentOrder, PaymentStatus, SubscriptionRecord } from '../types/domain.js';
 import { Keys } from './keys.js';
+
+export interface PaymentUpdateExtra {
+  paymentId?: string | undefined;
+  paymentMethod?: string | undefined;
+  refundId?: string | undefined;
+  failureReason?: string | undefined;
+  activatedAt?: string | undefined;
+  expiresAt?: string | undefined;
+}
+
+function buildUpdateParts(status: PaymentStatus, extra: PaymentUpdateExtra, updatedAt: string) {
+  const setClauses = ['#status = :status', '#updatedAt = :updatedAt'];
+  const names: Record<string, string> = { '#status': 'status', '#updatedAt': 'updatedAt' };
+  const values: Record<string, unknown> = { ':status': status, ':updatedAt': updatedAt };
+
+  const optionalFields: Array<[keyof PaymentUpdateExtra, string]> = [
+    ['paymentId', 'paymentId'],
+    ['paymentMethod', 'paymentMethod'],
+    ['refundId', 'refundId'],
+    ['failureReason', 'failureReason'],
+    ['activatedAt', 'activatedAt'],
+    ['expiresAt', 'expiresAt']
+  ];
+  for (const [key, attr] of optionalFields) {
+    if (extra[key] !== undefined) {
+      names[`#${attr}`] = attr;
+      values[`:${attr}`] = extra[key];
+      setClauses.push(`#${attr} = :${attr}`);
+    }
+  }
+  return {
+    UpdateExpression: `SET ${setClauses.join(', ')}`,
+    ExpressionAttributeNames: names,
+    ExpressionAttributeValues: values
+  };
+}
 
 export class PaymentRepository {
   constructor(
@@ -43,6 +80,34 @@ export class PaymentRepository {
       }
     ];
 
+    if (order.transactionId) {
+      transactItems.push(
+        {
+          Put: {
+            TableName: this.tableName,
+            Item: {
+              ...Keys.userPaymentHistory(order.userId, order.createdAt, order.transactionId),
+              entityRecordType: 'PAYMENT_HISTORY',
+              ...order
+            },
+            ConditionExpression: 'attribute_not_exists(PK) OR attribute_not_exists(SK)'
+          }
+        },
+        {
+          Put: {
+            TableName: this.tableName,
+            Item: {
+              ...Keys.paymentTransactionLookup(order.transactionId),
+              entityRecordType: 'PAYMENT_TXN_LOOKUP',
+              orderId: order.orderId,
+              userId: order.userId
+            },
+            ConditionExpression: 'attribute_not_exists(PK)'
+          }
+        }
+      );
+    }
+
     if (order.idempotencyKey) {
       transactItems.push({
         Put: {
@@ -72,40 +137,64 @@ export class PaymentRepository {
     return res.Item ? (res.Item as PaymentOrder) : null;
   }
 
+  async getPaymentByAnyId(id: string): Promise<PaymentOrder | null> {
+    const byOrder = await this.getOrderById(id);
+    if (byOrder) return byOrder;
+
+    const lookup = await this.docClient.send(
+      new GetCommand({
+        TableName: this.tableName,
+        Key: Keys.paymentTransactionLookup(id)
+      })
+    );
+    const mappedOrderId = lookup.Item?.orderId as string | undefined;
+    if (!mappedOrderId) return null;
+    return this.getOrderById(mappedOrderId);
+  }
+
   async updateOrderState(
     orderId: string,
     status: PaymentStatus,
-    extra: { paymentId?: string; refundId?: string; failureReason?: string } = {}
+    extra: PaymentUpdateExtra = {}
   ): Promise<PaymentOrder> {
     const now = new Date().toISOString();
-    const setClauses = ['#status = :status', '#updatedAt = :updatedAt'];
-    const names: Record<string, string> = { '#status': 'status', '#updatedAt': 'updatedAt' };
-    const values: Record<string, unknown> = { ':status': status, ':updatedAt': now };
+    const parts = buildUpdateParts(status, extra, now);
+    const existing = await this.getOrderById(orderId);
 
-    if (extra.paymentId !== undefined) {
-      names['#paymentId'] = 'paymentId';
-      values[':paymentId'] = extra.paymentId;
-      setClauses.push('#paymentId = :paymentId');
-    }
-    if (extra.refundId !== undefined) {
-      names['#refundId'] = 'refundId';
-      values[':refundId'] = extra.refundId;
-      setClauses.push('#refundId = :refundId');
-    }
-    if (extra.failureReason !== undefined) {
-      names['#failureReason'] = 'failureReason';
-      values[':failureReason'] = extra.failureReason;
-      setClauses.push('#failureReason = :failureReason');
+    if (existing?.transactionId) {
+      await this.docClient.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            {
+              Update: {
+                TableName: this.tableName,
+                Key: Keys.paymentOrder(orderId),
+                ConditionExpression: 'attribute_exists(PK)',
+                ...parts
+              }
+            },
+            {
+              Update: {
+                TableName: this.tableName,
+                Key: Keys.userPaymentHistory(existing.userId, existing.createdAt, existing.transactionId),
+                ConditionExpression: 'attribute_exists(PK)',
+                ...parts
+              }
+            }
+          ]
+        })
+      );
+      const refreshed = await this.getOrderById(orderId);
+      if (!refreshed) throw new NotFoundError('Payment order not found.');
+      return refreshed;
     }
 
     const res = await this.docClient.send(
       new UpdateCommand({
         TableName: this.tableName,
         Key: Keys.paymentOrder(orderId),
-        UpdateExpression: `SET ${setClauses.join(', ')}`,
+        ...parts,
         ConditionExpression: 'attribute_exists(PK)',
-        ExpressionAttributeNames: names,
-        ExpressionAttributeValues: values,
         ReturnValues: 'ALL_NEW'
       })
     );
@@ -113,6 +202,154 @@ export class PaymentRepository {
       throw new NotFoundError('Payment order not found.');
     }
     return res.Attributes as PaymentOrder;
+  }
+
+  /**
+   * Atomically updates payment state, prevents duplicate activation via lock item,
+   * and activates or extends the user's subscription in one DynamoDB transaction.
+   */
+  async completePaymentAndActivateSubscription(params: {
+    order: PaymentOrder;
+    status: PaymentStatus;
+    paymentId: string;
+    paymentMethod?: string | undefined;
+    subscription?: SubscriptionRecord | undefined;
+  }): Promise<{ order: PaymentOrder; subscription?: SubscriptionRecord | undefined; alreadyProcessed: boolean }> {
+    const now = new Date().toISOString();
+    const extra: PaymentUpdateExtra = {
+      paymentId: params.paymentId,
+      ...(params.paymentMethod ? { paymentMethod: params.paymentMethod } : {}),
+      ...(params.subscription
+        ? {
+            activatedAt: params.subscription.activatedAt,
+            expiresAt: params.subscription.expiresAt
+          }
+        : {})
+    };
+    const parts = buildUpdateParts(params.status, extra, now);
+
+    const transactItems: NonNullable<ConstructorParameters<typeof TransactWriteCommand>[0]['TransactItems']> = [
+      {
+        Put: {
+          TableName: this.tableName,
+          Item: {
+            ...Keys.paymentVerifyLock(params.order.orderId),
+            entityRecordType: 'PAYMENT_VERIFY_LOCK',
+            paymentId: params.paymentId,
+            processedAt: now
+          },
+          ConditionExpression: 'attribute_not_exists(PK)'
+        }
+      },
+      {
+        Update: {
+          TableName: this.tableName,
+          Key: Keys.paymentOrder(params.order.orderId),
+          ConditionExpression: 'attribute_exists(PK)',
+          ...parts
+        }
+      }
+    ];
+
+    if (params.order.transactionId) {
+      transactItems.push({
+        Update: {
+          TableName: this.tableName,
+          Key: Keys.userPaymentHistory(
+            params.order.userId,
+            params.order.createdAt,
+            params.order.transactionId
+          ),
+          ConditionExpression: 'attribute_exists(PK)',
+          ...parts
+        }
+      });
+    }
+
+    if (params.subscription) {
+      transactItems.push({
+        Put: {
+          TableName: this.tableName,
+          Item: {
+            ...Keys.userSubscription(params.order.userId),
+            entityRecordType: 'SUBSCRIPTION',
+            ...params.subscription
+          }
+        }
+      });
+    }
+
+    try {
+      await this.docClient.send(new TransactWriteCommand({ TransactItems: transactItems }));
+      const updated = await this.getOrderById(params.order.orderId);
+      return {
+        order: updated ?? { ...params.order, ...extra, status: params.status, updatedAt: now },
+        subscription: params.subscription,
+        alreadyProcessed: false
+      };
+    } catch (err) {
+      if (
+        err &&
+        typeof err === 'object' &&
+        (err as { name?: string }).name === 'TransactionCanceledException'
+      ) {
+        const currentOrder = (await this.getOrderById(params.order.orderId)) ?? params.order;
+        const currentSub = await this.getSubscriptionByUser(params.order.userId);
+        return {
+          order: currentOrder,
+          subscription: currentSub ?? undefined,
+          alreadyProcessed: true
+        };
+      }
+      throw err;
+    }
+  }
+
+  async listPaymentsByUser(
+    userId: string,
+    options: {
+      status?: PaymentStatus | undefined;
+      limit: number;
+      exclusiveStartKey?: Record<string, unknown> | undefined;
+    }
+  ): Promise<{ items: PaymentOrder[]; lastEvaluatedKey?: Record<string, unknown> }> {
+    const res = await this.docClient.send(
+      new QueryCommand({
+        TableName: this.tableName,
+        KeyConditionExpression: 'PK = :pk AND begins_with(SK, :prefix)',
+        ExpressionAttributeValues: {
+          ':pk': `USER#${userId}`,
+          ':prefix': 'PAYMENT#',
+          ...(options.status ? { ':status': options.status } : {})
+        },
+        ...(options.status
+          ? {
+              FilterExpression: '#status = :status',
+              ExpressionAttributeNames: { '#status': 'status' }
+            }
+          : {}),
+        ScanIndexForward: false,
+        Limit: options.limit,
+        ExclusiveStartKey: options.exclusiveStartKey
+      })
+    );
+    return {
+      items: (res.Items ?? []) as PaymentOrder[],
+      ...(res.LastEvaluatedKey ? { lastEvaluatedKey: res.LastEvaluatedKey } : {})
+    };
+  }
+
+  async getSubscriptionByUser(userId: string): Promise<SubscriptionRecord | null> {
+    const res = await this.docClient.send(
+      new GetCommand({
+        TableName: this.tableName,
+        Key: Keys.userSubscription(userId)
+      })
+    );
+    if (!res.Item) return null;
+    const sub = res.Item as SubscriptionRecord;
+    const effectiveStatus = Date.parse(sub.expiresAt) > Date.now() ? 'ACTIVE' : 'EXPIRED';
+    return { ...sub, status: effectiveStatus };
   }
 
   /**
@@ -135,7 +372,11 @@ export class PaymentRepository {
       );
       return true;
     } catch (err) {
-      if (err && typeof err === 'object' && (err as { name?: string }).name === 'ConditionalCheckFailedException') {
+      if (
+        err &&
+        typeof err === 'object' &&
+        (err as { name?: string }).name === 'ConditionalCheckFailedException'
+      ) {
         return false;
       }
       throw err;

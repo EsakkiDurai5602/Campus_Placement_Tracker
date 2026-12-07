@@ -94,6 +94,22 @@ export const Keys = {
     PK: `PAYMENT#${orderId}`,
     SK: 'META'
   }),
+  userPaymentHistory: (userId: string, createdAt: string, transactionId: string) => ({
+    PK: `USER#${userId}`,
+    SK: `PAYMENT#${createdAt}#${transactionId}`
+  }),
+  paymentTransactionLookup: (transactionId: string) => ({
+    PK: `TXN#${transactionId}`,
+    SK: 'META'
+  }),
+  userSubscription: (userId: string) => ({
+    PK: `USER#${userId}`,
+    SK: 'SUBSCRIPTION'
+  }),
+  paymentVerifyLock: (orderId: string) => ({
+    PK: `LOCK#PAYMENT_VERIFY#${orderId}`,
+    SK: 'VERIFIED'
+  }),
   idempotency: (scope: string, key: string) => ({
     PK: `IDEMPOTENCY#${scope}#${key}`,
     SK: 'REQUEST'

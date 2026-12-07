@@ -1092,7 +1092,8 @@
                 "Action": [
                   "dynamodb:GetItem",
                   "dynamodb:PutItem",
-                  "dynamodb:UpdateItem"
+                  "dynamodb:UpdateItem",
+                  "dynamodb:Query"
                 ],
                 "Resource": [
                   { "Fn::GetAtt": ["PlaceTrackTable", "Arn"] }
@@ -1175,7 +1176,8 @@
                 "Action": [
                   "dynamodb:GetItem",
                   "dynamodb:PutItem",
-                  "dynamodb:UpdateItem"
+                  "dynamodb:UpdateItem",
+                  "dynamodb:Query"
                 ],
                 "Resource": [
                   { "Fn::GetAtt": ["PlaceTrackTable", "Arn"] }
@@ -1202,6 +1204,54 @@
               "ApiId": { "Ref": "PlaceTrackHttpApi" },
               "Path": "/api/v1/payments/orders",
               "Method": "POST"
+            }
+          },
+          "PaymentsCreateOrderAlias": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/payments/create-order",
+              "Method": "POST"
+            }
+          },
+          "PaymentsCancel": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/payments/cancel",
+              "Method": "POST"
+            }
+          },
+          "PaymentsHistory": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/payments/history",
+              "Method": "GET"
+            }
+          },
+          "PaymentsDetail": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/payments/{paymentId}",
+              "Method": "GET"
+            }
+          },
+          "SubscriptionsPlans": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/subscriptions/plans",
+              "Method": "GET"
+            }
+          },
+          "SubscriptionsCurrent": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/subscriptions/current",
+              "Method": "GET"
             }
           },
           "PaymentsVerify": {

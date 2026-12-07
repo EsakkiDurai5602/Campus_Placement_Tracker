@@ -61,9 +61,16 @@ const STATUS_STYLE: Record<string, string> = {
   OFFERED: 'bg-green-100 text-green-800',
   REJECTED: 'bg-rose-100 text-rose-800',
   WITHDRAWN: 'bg-slate-200 text-slate-700',
+  CREATED: 'bg-sky-100 text-sky-800',
+  PENDING: 'bg-amber-100 text-amber-800',
+  SUCCESS: 'bg-emerald-100 text-emerald-800',
   PAID: 'bg-emerald-100 text-emerald-800',
   FAILED: 'bg-rose-100 text-rose-800',
-  REFUNDED: 'bg-amber-100 text-amber-800'
+  CANCELLED: 'bg-slate-200 text-slate-700',
+  REFUND_PENDING: 'bg-amber-100 text-amber-800',
+  REFUNDED: 'bg-amber-100 text-amber-800',
+  ACTIVE: 'bg-emerald-100 text-emerald-800',
+  EXPIRED: 'bg-slate-200 text-slate-700'
 };
 
 export function StatusPill({ status }: { status: string }) {

@@ -187,18 +187,56 @@ export interface DocumentRecord {
   updatedAt?: string | undefined;
 }
 
-export type PaymentStatus = 'CREATED' | 'PAID' | 'FAILED' | 'REFUND_PENDING' | 'REFUNDED';
+export type PaymentStatus =
+  | 'CREATED'
+  | 'PENDING'
+  | 'SUCCESS'
+  | 'PAID'
+  | 'FAILED'
+  | 'CANCELLED'
+  | 'REFUND_PENDING'
+  | 'REFUNDED';
+
+export interface SubscriptionPlan {
+  planId: string;
+  name: string;
+  durationDays: number;
+  amountPaise: number;
+  currency: 'INR';
+  description: string;
+  features: string[];
+}
+
+export interface SubscriptionRecord {
+  userId: string;
+  planId: string;
+  planName: string;
+  durationDays: number;
+  status: 'ACTIVE' | 'EXPIRED';
+  activatedAt: string;
+  expiresAt: string;
+  lastTransactionId: string;
+  lastOrderId: string;
+  updatedAt: string;
+}
 
 export interface PaymentOrder {
   orderId: string;
+  transactionId?: string | undefined;
   userId: string;
   amountPaise: number;
   currency: string;
   purpose: string;
+  planId?: string | undefined;
+  planName?: string | undefined;
+  durationDays?: number | undefined;
   status: PaymentStatus;
   paymentId?: string | undefined;
+  paymentMethod?: string | undefined;
   refundId?: string | undefined;
   failureReason?: string | undefined;
+  activatedAt?: string | undefined;
+  expiresAt?: string | undefined;
   idempotencyKey?: string | undefined;
   createdAt: string;
   updatedAt: string;

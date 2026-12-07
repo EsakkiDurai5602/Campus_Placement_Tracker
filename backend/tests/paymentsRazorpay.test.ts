@@ -355,4 +355,212 @@ describe('Razorpay Test-Mode Payment Simulation & Webhooks', () => {
     expect(loaded.keyId).toBe('rzp_test_env_123');
     expect(loaded.keySecret).toBe('env_secret_123456');
   });
+
+  it('handles subscription plans, create-order, signature verify + atomic activation, duplicate verify idempotency, cancel/failure, history, and IDOR guard', async () => {
+    const secretsProvider = vi.fn().mockResolvedValue({ keyId, keySecret, webhookSecret });
+    const ordersStore = new Map<string, Record<string, unknown>>();
+    let activeSub: Record<string, unknown> | null = null;
+
+    const paymentRepo = {
+      getIdempotentOrder: vi.fn().mockResolvedValue(null),
+      saveOrder: vi.fn().mockImplementation(async (order) => {
+        ordersStore.set(order.orderId, order);
+        return order;
+      }),
+      getOrderById: vi.fn().mockImplementation(async (id) => ordersStore.get(id) ?? null),
+      getPaymentByAnyId: vi.fn().mockImplementation(async (id) => {
+        for (const o of ordersStore.values()) {
+          if (o.orderId === id || o.transactionId === id) return o;
+        }
+        return null;
+      }),
+      updateOrderState: vi.fn().mockImplementation(async (id, status, extra) => {
+        const curr = ordersStore.get(id);
+        const next = { ...curr, status, ...extra, updatedAt: new Date().toISOString() };
+        ordersStore.set(id, next);
+        return next;
+      }),
+      completePaymentAndActivateSubscription: vi
+        .fn()
+        .mockImplementation(async ({ order, status, paymentId, paymentMethod, subscription }) => {
+          const updated = {
+            ...order,
+            status,
+            paymentId,
+            ...(paymentMethod ? { paymentMethod } : {}),
+            ...(subscription
+              ? { activatedAt: subscription.activatedAt, expiresAt: subscription.expiresAt }
+              : {})
+          };
+          ordersStore.set(order.orderId, updated);
+          if (subscription) activeSub = subscription;
+          return { order: updated, subscription, alreadyProcessed: false };
+        }),
+      listPaymentsByUser: vi.fn().mockImplementation(async (userId) => ({
+        items: Array.from(ordersStore.values()).filter((o) => o.userId === userId)
+      })),
+      getSubscriptionByUser: vi.fn().mockImplementation(async () => activeSub),
+      claimWebhookEvent: vi.fn().mockResolvedValue(true)
+    };
+
+    const usersMap: Record<string, Record<string, unknown>> = {
+      'stu-1': { userId: 'stu-1', email: 's1@campus.edu', fullName: 'S1', role: 'STUDENT', status: 'ACTIVE' },
+      'stu-2': { userId: 'stu-2', email: 's2@campus.edu', fullName: 'S2', role: 'STUDENT', status: 'ACTIVE' }
+    };
+
+    const fetchMock = vi
+      .fn()
+      // 1. create-order #1 (starter_monthly)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ id: 'order_sub_1', amount: 19900, currency: 'INR', status: 'created' })
+      })
+      // 2. fetch payment method on verify
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ id: 'pay_sub_1', method: 'upi' })
+      })
+      // 3. create-order #2 (for cancel)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ id: 'order_sub_2', amount: 49900, currency: 'INR', status: 'created' })
+      });
+
+    const handler = createPaymentsHandler({
+      getSecrets: secretsProvider,
+      fetchImpl: fetchMock as never,
+      paymentRepo: paymentRepo as never,
+      userRepo: { getUserById: vi.fn().mockImplementation(async (id) => usersMap[id] ?? null) } as never,
+      auditRepo: { recordEvent: vi.fn().mockResolvedValue(undefined) } as never,
+      jwtVerifier: createCognitoJwtVerifier({ region, userPoolId, clientId, localJwks: jwks })
+    });
+
+    const token1 = await sign('stu-1', 's1@campus.edu');
+    const token2 = await sign('stu-2', 's2@campus.edu');
+
+    // 1. List plans
+    const plansRes = await handler(
+      makeEvent({
+        routeKey: 'GET /api/v1/subscriptions/plans',
+        rawPath: '/api/v1/subscriptions/plans',
+        requestContext: {
+          ...makeEvent().requestContext,
+          http: { ...makeEvent().requestContext.http, method: 'GET', path: '/api/v1/subscriptions/plans' }
+        },
+        headers: { authorization: `Bearer ${token1}` }
+      })
+    );
+    expect(plansRes.statusCode).toBe(200);
+    expect(JSON.parse(plansRes.body ?? '{}').data.plans.length).toBeGreaterThanOrEqual(3);
+
+    // 2. Create subscription order using authoritative plan price
+    const createRes = await handler(
+      makeEvent({
+        routeKey: 'POST /api/v1/payments/create-order',
+        rawPath: '/api/v1/payments/create-order',
+        headers: { authorization: `Bearer ${token1}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ planId: 'starter_monthly', currency: 'INR' })
+      })
+    );
+    expect(createRes.statusCode).toBe(201);
+    const createdOrder = JSON.parse(createRes.body ?? '{}').data;
+    expect(createdOrder.transactionId).toMatch(/^TXN-/);
+    expect(createdOrder.amountPaise).toBe(19900);
+
+    // 3. Verify valid payment -> SUCCESS + activates subscription
+    const validSig = createHmac('sha256', keySecret).update('order_sub_1|pay_sub_1').digest('hex');
+    const verifyRes = await handler(
+      makeEvent({
+        routeKey: 'POST /api/v1/payments/verify',
+        rawPath: '/api/v1/payments/verify',
+        headers: { authorization: `Bearer ${token1}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          orderId: 'order_sub_1',
+          paymentId: 'pay_sub_1',
+          signature: validSig,
+          amountPaise: 19900,
+          currency: 'INR'
+        })
+      })
+    );
+    expect(verifyRes.statusCode).toBe(200);
+    const verifiedBody = JSON.parse(verifyRes.body ?? '{}').data;
+    expect(verifiedBody.status).toBe('SUCCESS');
+    expect(verifiedBody.paymentMethod).toBe('UPI');
+    expect(verifiedBody.subscription?.planId).toBe('starter_monthly');
+    expect(paymentRepo.completePaymentAndActivateSubscription).toHaveBeenCalledTimes(1);
+
+    // 4. Duplicate verification does NOT activate again
+    const dupVerifyRes = await handler(
+      makeEvent({
+        routeKey: 'POST /api/v1/payments/verify',
+        rawPath: '/api/v1/payments/verify',
+        headers: { authorization: `Bearer ${token1}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          orderId: 'order_sub_1',
+          paymentId: 'pay_sub_1',
+          signature: validSig,
+          amountPaise: 19900,
+          currency: 'INR'
+        })
+      })
+    );
+    expect(dupVerifyRes.statusCode).toBe(200);
+    expect(JSON.parse(dupVerifyRes.body ?? '{}').data.alreadyVerified).toBe(true);
+    expect(paymentRepo.completePaymentAndActivateSubscription).toHaveBeenCalledTimes(1);
+
+    // 5. Create order #2 and cancel it (records CANCELLED without touching subscription)
+    await handler(
+      makeEvent({
+        routeKey: 'POST /api/v1/payments/create-order',
+        rawPath: '/api/v1/payments/create-order',
+        headers: { authorization: `Bearer ${token1}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ planId: 'pro_semester', currency: 'INR' })
+      })
+    );
+    const cancelRes = await handler(
+      makeEvent({
+        routeKey: 'POST /api/v1/payments/cancel',
+        rawPath: '/api/v1/payments/cancel',
+        headers: { authorization: `Bearer ${token1}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ orderId: 'order_sub_2', status: 'CANCELLED', reason: 'Closed modal' })
+      })
+    );
+    expect(cancelRes.statusCode).toBe(200);
+    expect(JSON.parse(cancelRes.body ?? '{}').data.status).toBe('CANCELLED');
+    expect((activeSub as Record<string, unknown> | null)?.planId).toBe('starter_monthly');
+
+    // 6. History scoped to user + IDOR protection on /payments/:paymentId
+    const historyRes = await handler(
+      makeEvent({
+        routeKey: 'GET /api/v1/payments/history',
+        rawPath: '/api/v1/payments/history',
+        requestContext: {
+          ...makeEvent().requestContext,
+          http: { ...makeEvent().requestContext.http, method: 'GET', path: '/api/v1/payments/history' }
+        },
+        headers: { authorization: `Bearer ${token1}` }
+      })
+    );
+    expect(historyRes.statusCode).toBe(200);
+    expect(JSON.parse(historyRes.body ?? '{}').data).toHaveLength(2);
+
+    const idorRes = await handler(
+      makeEvent({
+        routeKey: 'GET /api/v1/payments/{paymentId}',
+        rawPath: `/api/v1/payments/${createdOrder.transactionId}`,
+        pathParameters: { paymentId: createdOrder.transactionId },
+        requestContext: {
+          ...makeEvent().requestContext,
+          http: {
+            ...makeEvent().requestContext.http,
+            method: 'GET',
+            path: `/api/v1/payments/${createdOrder.transactionId}`
+          }
+        },
+        headers: { authorization: `Bearer ${token2}` }
+      })
+    );
+    expect(idorRes.statusCode).toBe(403);
+  });
 });

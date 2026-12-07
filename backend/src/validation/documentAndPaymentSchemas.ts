@@ -19,11 +19,15 @@ export const completeUploadSchema = z
 
 export const createPaymentOrderSchema = z
   .object({
-    amountPaise: z.number().int().min(100).max(500000),
+    planId: z.string().trim().min(2).max(64).optional(),
+    amountPaise: z.number().int().min(100).max(500000).optional(),
     currency: z.literal('INR').default('INR'),
-    purpose: z.string().trim().min(2).max(120)
+    purpose: z.string().trim().min(2).max(120).optional()
   })
-  .strict();
+  .strict()
+  .refine((val) => Boolean(val.planId) || (val.amountPaise !== undefined && Boolean(val.purpose)), {
+    message: 'Provide either a valid planId or both amountPaise and purpose.'
+  });
 
 export const verifyPaymentSchema = z
   .object({
@@ -34,6 +38,32 @@ export const verifyPaymentSchema = z
     currency: z.literal('INR').default('INR')
   })
   .strict();
+
+export const cancelPaymentSchema = z
+  .object({
+    orderId: z.string().trim().min(3).max(128),
+    status: z.enum(['CANCELLED', 'FAILED', 'PENDING']),
+    reason: z.string().trim().min(2).max(300).optional(),
+    paymentId: z.string().trim().min(3).max(128).optional()
+  })
+  .strict();
+
+export const paymentHistoryQuerySchema = z.object({
+  status: z
+    .enum([
+      'CREATED',
+      'PENDING',
+      'SUCCESS',
+      'PAID',
+      'FAILED',
+      'CANCELLED',
+      'REFUND_PENDING',
+      'REFUNDED'
+    ])
+    .optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+  cursor: z.string().min(1).max(2048).optional()
+});
 
 export const refundPaymentSchema = z
   .object({

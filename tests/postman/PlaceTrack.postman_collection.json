@@ -860,7 +860,23 @@
       "name": "07 - Razorpay Test-Mode Payments",
       "item": [
         {
-          "name": "Create Test Order (POST /payments/orders)",
+          "name": "List Subscription Plans (GET /subscriptions/plans)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+            "url": "{{baseUrl}}/subscriptions/plans"
+          }
+        },
+        {
+          "name": "Get Current Subscription (GET /subscriptions/current)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+            "url": "{{baseUrl}}/subscriptions/current"
+          }
+        },
+        {
+          "name": "Create Subscription Order (POST /payments/create-order)",
           "event": [
             {
               "listen": "test",
@@ -880,13 +896,13 @@
             "header": [
               { "key": "Authorization", "value": "Bearer {{studentToken}}" },
               { "key": "Content-Type", "value": "application/json" },
-              { "key": "Idempotency-Key", "value": "demo-order-{{$timestamp}}" }
+              { "key": "Idempotency-Key", "value": "sub-order-{{$timestamp}}" }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"amountPaise\": 10000,\n  \"currency\": \"INR\",\n  \"purpose\": \"MOCK_PORTAL_VERIFICATION_DEPOSIT\"\n}"
+              "raw": "{\n  \"planId\": \"starter_monthly\",\n  \"currency\": \"INR\"\n}"
             },
-            "url": "{{baseUrl}}/payments/orders"
+            "url": "{{baseUrl}}/payments/create-order"
           }
         },
         {
@@ -898,7 +914,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Valid signature verified (200)', function () { pm.response.to.have.status(200); });",
-                  "pm.test('Order status updated to PAID', function () { pm.expect(pm.response.json().data.status).to.eql('PAID'); });"
+                  "pm.test('Order marked SUCCESS or PAID', function () { pm.expect(pm.response.json().data.status).to.be.oneOf(['SUCCESS', 'PAID']); });"
                 ]
               }
             }
@@ -911,7 +927,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"orderId\": \"{{paymentOrderId}}\",\n  \"paymentId\": \"{{paymentId}}\",\n  \"signature\": \"{{paymentSignature}}\",\n  \"amountPaise\": 10000,\n  \"currency\": \"INR\"\n}"
+              "raw": "{\n  \"orderId\": \"{{paymentOrderId}}\",\n  \"paymentId\": \"{{paymentId}}\",\n  \"signature\": \"{{paymentSignature}}\",\n  \"amountPaise\": 19900,\n  \"currency\": \"INR\"\n}"
             },
             "url": "{{baseUrl}}/payments/verify"
           }
@@ -937,9 +953,40 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"orderId\": \"{{paymentOrderId}}\",\n  \"paymentId\": \"pay_test_invalid\",\n  \"signature\": \"00000000000000000000000000000000\",\n  \"amountPaise\": 10000,\n  \"currency\": \"INR\"\n}"
+              "raw": "{\n  \"orderId\": \"{{paymentOrderId}}\",\n  \"paymentId\": \"pay_test_invalid\",\n  \"signature\": \"00000000000000000000000000000000\",\n  \"amountPaise\": 19900,\n  \"currency\": \"INR\"\n}"
             },
             "url": "{{baseUrl}}/payments/verify"
+          }
+        },
+        {
+          "name": "Cancel or Fail Payment Attempt (POST /payments/cancel)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"{{paymentOrderId}}\",\n  \"status\": \"CANCELLED\",\n  \"reason\": \"Checkout modal dismissed\"\n}"
+            },
+            "url": "{{baseUrl}}/payments/cancel"
+          }
+        },
+        {
+          "name": "List My Payment History (GET /payments/history)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+            "url": "{{baseUrl}}/payments/history?limit=25"
+          }
+        },
+        {
+          "name": "Get Payment Transaction Details (GET /payments/:paymentId)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+            "url": "{{baseUrl}}/payments/{{paymentOrderId}}"
           }
         },
         {

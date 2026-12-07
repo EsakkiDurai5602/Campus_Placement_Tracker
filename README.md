@@ -20,7 +20,7 @@ It supports three independently authenticated and server-enforced roles:
 | Real-Time Status Updates Without Manual Refresh | **Implemented** (API Gateway WebSocket + WS clients) | **Deployed** (`wss://1gam9n8qn7.execute-api.ap-southeast-2.amazonaws.com/dev` live) |
 | In-App + Decoupled SES Email Notifications | **Implemented** (`notifications.ts`, `notificationService.ts`) | **Deployed** (SES `saktivel6786@gmail.com` `SUCCESS` in `ap-southeast-2` sandbox) |
 | Private S3 Upload (Multer 5 MB + Pre-Signed URLs) | **Implemented** (`documents.ts`, `fileValidation.ts`) | **Deployed** (`placetrack-dev-documents-347347684472`, `BlockPublicAccess` all `true`) |
-| Razorpay Test-Mode Orders, Verify, Webhook & Refund | **Implemented** (`payments.ts`, `RazorpayTestPanel.tsx`) | Optional (requires Secrets Manager `rzp_test_*` keys) |
+| Razorpay Test-Mode Subscriptions, Verify, History, Webhook & Refund | **Implemented** (`payments.ts`, `paymentService.ts`, `RazorpayTestPanel.tsx`, `/student/payments`) | **Deployed** (`placetrack-dev` Secrets Manager `rzp_test_*`) |
 | Immutable Audit Log & Dashboard Daily/Status Charts | **Implemented** (`auditRepository.ts`, `dashboard.ts`, Recharts) | **Deployed** (`placetrack-dev` live with seeded counters) |
 | Mobile SQLite Offline Cache + Deterministic Outbox Sync | **Implemented** (`offlineStore.ts`, `syncEngine.ts`) | **APK Built & Verified** (`95.72 MB`, SHA-256 verified; physical device airplane-mode test ready) |
 
