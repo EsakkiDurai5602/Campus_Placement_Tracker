@@ -14,9 +14,15 @@ import { Ionicons } from '@expo/vector-icons';
 import { useMobileAuth } from '../../src/auth/MobileAuthContext';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
 import { mobileApiRequest, MobileApiError } from '../../src/services/apiClient';
-import type { DriveStatus, PlacementDrive, UserProfile } from '../../src/types/domain';
+import type {
+  AuditEvent,
+  DashboardSummary,
+  DriveStatus,
+  PlacementDrive,
+  UserProfile
+} from '../../src/types/domain';
 
-type AdminTab = 'DRIVES' | 'STUDENTS';
+type AdminTab = 'DRIVES' | 'STUDENTS' | 'AUDIT';
 
 export default function MobileAdminScreen() {
   const { idToken } = useMobileAuth();
@@ -39,7 +45,19 @@ export default function MobileAdminScreen() {
   const [students, setStudents] = useState<UserProfile[]>([]);
   const [loadingStudents, setLoadingStudents] = useState(false);
   const [studentSearch, setStudentSearch] = useState('');
+
+  // Staff provisioning, audit & summary state
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [loadingAudit, setLoadingAudit] = useState(false);
+  const [staffEmail, setStaffEmail] = useState('');
+  const [staffName, setStaffName] = useState('');
+  const [staffRole, setStaffRole] = useState<'RECRUITER' | 'TPO'>('RECRUITER');
+  const [staffCompany, setStaffCompany] = useState('');
+  const [provisioning, setProvisioning] = useState(false);
+
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const loadDrives = useCallback(async () => {
     if (!idToken) return;
@@ -75,10 +93,60 @@ export default function MobileAdminScreen() {
     }
   }, [idToken, studentSearch]);
 
+  const loadAuditAndSummary = useCallback(async () => {
+    if (!idToken) return;
+    setLoadingAudit(true);
+    setError(null);
+    try {
+      const [sumRes, auditRes] = await Promise.all([
+        mobileApiRequest<DashboardSummary>('/dashboard/summary', { token: idToken }),
+        mobileApiRequest<AuditEvent[]>('/audit?limit=30', { token: idToken })
+      ]);
+      setSummary(sumRes.data);
+      setAuditEvents(auditRes.data);
+    } catch (err) {
+      setError(err instanceof MobileApiError ? err.message : 'Unable to fetch audit log.');
+    } finally {
+      setLoadingAudit(false);
+    }
+  }, [idToken]);
+
   useEffect(() => {
     if (tab === 'DRIVES') void loadDrives();
-    else void loadStudents();
-  }, [tab, loadDrives, loadStudents]);
+    else if (tab === 'STUDENTS') void loadStudents();
+    else void loadAuditAndSummary();
+  }, [tab, loadDrives, loadStudents, loadAuditAndSummary]);
+
+  const handleProvisionStaff = async () => {
+    if (!idToken || !staffEmail.trim() || !staffName.trim()) {
+      setError('Staff email and full name are required.');
+      return;
+    }
+    setProvisioning(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await mobileApiRequest('/users/provision', {
+        method: 'POST',
+        token: idToken,
+        body: {
+          email: staffEmail.trim().toLowerCase(),
+          fullName: staffName.trim(),
+          role: staffRole,
+          ...(staffCompany.trim() ? { companyName: staffCompany.trim() } : {})
+        }
+      });
+      setStaffEmail('');
+      setStaffName('');
+      setStaffCompany('');
+      setNotice(`Provisioned ${staffRole} account.`);
+      await loadAuditAndSummary();
+    } catch (err) {
+      setError(err instanceof MobileApiError ? err.message : 'Provisioning failed.');
+    } finally {
+      setProvisioning(false);
+    }
+  };
 
   const handleCreateAndPublish = async (publishNow: boolean) => {
     if (!idToken || !companyName.trim() || !roleTitle.trim() || !description.trim()) {
@@ -201,14 +269,29 @@ export default function MobileAdminScreen() {
         >
           <Ionicons
             name="people-outline"
-            size={16}
+            size={15}
             color={tab === 'STUDENTS' ? '#ffffff' : '#475569'}
           />
           <Text style={[styles.segmentText, tab === 'STUDENTS' && styles.segmentTextActive]}>
-            Monitor Students
+            Students
+          </Text>
+        </Pressable>
+        <Pressable
+          style={[styles.segmentBtn, tab === 'AUDIT' && styles.segmentActive]}
+          onPress={() => setTab('AUDIT')}
+        >
+          <Ionicons
+            name="analytics-outline"
+            size={15}
+            color={tab === 'AUDIT' ? '#ffffff' : '#475569'}
+          />
+          <Text style={[styles.segmentText, tab === 'AUDIT' && styles.segmentTextActive]}>
+            Staff & Audit
           </Text>
         </Pressable>
       </View>
+
+      {notice && <Text style={styles.noticeText}>{notice}</Text>}
 
       {error && (
         <View style={styles.errorBox}>
@@ -373,7 +456,7 @@ export default function MobileAdminScreen() {
             )}
           />
         </>
-      ) : (
+      ) : tab === 'STUDENTS' ? (
         <>
           <View style={styles.searchBar}>
             <Ionicons name="search-outline" size={18} color="#64748b" />
@@ -434,6 +517,107 @@ export default function MobileAdminScreen() {
             }}
           />
         </>
+      ) : (
+        <FlatList
+          data={auditEvents}
+          keyExtractor={(item) => item.eventId}
+          refreshControl={
+            <RefreshControl
+              refreshing={loadingAudit}
+              onRefresh={loadAuditAndSummary}
+              tintColor="#4f46e5"
+            />
+          }
+          ListHeaderComponent={
+            <>
+              {summary && (
+                <View style={styles.statsGrid}>
+                  <View style={styles.statTile}>
+                    <Text style={styles.statVal}>{summary.totalDrives}</Text>
+                    <Text style={styles.statLbl}>Drives</Text>
+                  </View>
+                  <View style={styles.statTile}>
+                    <Text style={styles.statVal}>{summary.publishedDrives}</Text>
+                    <Text style={styles.statLbl}>Published</Text>
+                  </View>
+                  <View style={styles.statTile}>
+                    <Text style={styles.statVal}>{summary.statusCounts.APPLIED ?? 0}</Text>
+                    <Text style={styles.statLbl}>Applied</Text>
+                  </View>
+                  <View style={styles.statTile}>
+                    <Text style={styles.statVal}>{summary.statusCounts.OFFERED ?? 0}</Text>
+                    <Text style={styles.statLbl}>Offered</Text>
+                  </View>
+                </View>
+              )}
+
+              <View style={styles.formCard}>
+                <Text style={styles.formTitle}>Provision Recruiter / TPO</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Staff Email"
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  value={staffEmail}
+                  onChangeText={setStaffEmail}
+                />
+                <TextInput
+                  style={styles.input}
+                  placeholder="Full Name"
+                  value={staffName}
+                  onChangeText={setStaffName}
+                />
+                <View style={styles.rowGap}>
+                  {(['RECRUITER', 'TPO'] as const).map((r) => (
+                    <Pressable
+                      key={r}
+                      style={[
+                        styles.actionBtn,
+                        staffRole === r ? styles.pubBtn : styles.draftBtn
+                      ]}
+                      onPress={() => setStaffRole(r)}
+                    >
+                      <Text style={staffRole === r ? styles.pubBtnText : styles.draftBtnText}>
+                        {r}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+                {staffRole === 'RECRUITER' && (
+                  <TextInput
+                    style={[styles.input, { marginTop: 8 }]}
+                    placeholder="Company Name"
+                    value={staffCompany}
+                    onChangeText={setStaffCompany}
+                  />
+                )}
+                <Pressable
+                  style={[styles.actionBtn, styles.pubBtn, { marginTop: 8 }]}
+                  onPress={() => void handleProvisionStaff()}
+                  disabled={provisioning}
+                >
+                  <Text style={styles.pubBtnText}>
+                    {provisioning ? 'Provisioning...' : 'Provision Account'}
+                  </Text>
+                </Pressable>
+              </View>
+
+              <Text style={styles.auditHeading}>Audit Trail ({auditEvents.length})</Text>
+            </>
+          }
+          ListEmptyComponent={<Text style={styles.empty}>No audit events recorded.</Text>}
+          renderItem={({ item }) => (
+            <View style={styles.card}>
+              <View style={styles.cardRow}>
+                <Text style={[styles.cardTitle, styles.flex]}>{item.action}</Text>
+                <Text style={styles.badge}>{item.outcome}</Text>
+              </View>
+              <Text style={styles.meta}>
+                {item.actorRole} • {item.entityType} • {new Date(item.timestamp).toLocaleString()}
+              </Text>
+            </View>
+          )}
+        />
       )}
     </View>
   );
@@ -597,5 +781,19 @@ const styles = StyleSheet.create({
   statusTxt: { fontSize: 10, fontWeight: '800' },
   activeTxt: { color: '#15803d' },
   blockedTxt: { color: '#be123c' },
-  empty: { textAlign: 'center', color: '#64748b', marginTop: 32, fontSize: 13 }
+  empty: { textAlign: 'center', color: '#64748b', marginTop: 32, fontSize: 13 },
+  noticeText: { fontSize: 12, fontWeight: '700', color: '#047857', marginBottom: 8 },
+  statsGrid: { flexDirection: 'row', gap: 8, marginBottom: 12 },
+  statTile: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+    borderRadius: 12,
+    padding: 10,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#e2e8f0'
+  },
+  statVal: { fontSize: 16, fontWeight: '800', color: '#0f172a' },
+  statLbl: { fontSize: 10, fontWeight: '600', color: '#64748b', marginTop: 2 },
+  auditHeading: { fontSize: 14, fontWeight: '800', color: '#0f172a', marginBottom: 8 }
 });

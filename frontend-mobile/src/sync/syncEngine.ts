@@ -139,10 +139,19 @@ export async function syncOutboxForUser(options: {
       });
 
       if (cmd.operationType === 'CREATE_APPLICATION') {
+        const existingLocal = (await options.store.getCachedApplications(options.actorUserId)).find(
+          (a) => a.applicationId === cmd.entityId
+        );
         const syncedApp: MobileApplication = {
           applicationId: String(serverData.applicationId ?? cmd.entityId),
-          driveId: String(serverData.driveId ?? ''),
+          driveId: String(serverData.driveId ?? existingLocal?.driveId ?? ''),
           studentId: options.actorUserId,
+          ...(serverData.companyName || existingLocal?.companyName
+            ? { companyName: String(serverData.companyName ?? existingLocal?.companyName) }
+            : {}),
+          ...(serverData.roleTitle || existingLocal?.roleTitle
+            ? { roleTitle: String(serverData.roleTitle ?? existingLocal?.roleTitle) }
+            : {}),
           status: (serverData.status as MobileApplication['status']) ?? 'APPLIED',
           localSyncState: 'SYNCED',
           createdAt: String(serverData.createdAt ?? cmd.createdAt),

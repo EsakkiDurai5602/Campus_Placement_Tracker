@@ -1,11 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Tabs } from 'expo-router';
+import { Tabs, useRouter } from 'expo-router';
+import { Pressable } from 'react-native';
 import { useMobileAuth } from '../../src/auth/MobileAuthContext';
 
 export default function TabsLayout() {
   const { user } = useMobileAuth();
+  const router = useRouter();
   const isTpo = user?.role === 'TPO';
   const isRecruiterOrTpo = user?.role === 'RECRUITER' || isTpo;
+  const isStudentOrTpo = user?.role === 'STUDENT' || isTpo;
 
   return (
     <Tabs
@@ -20,6 +23,15 @@ export default function TabsLayout() {
           color: '#0f172a'
         },
         headerShadowVisible: true,
+        headerRight: () => (
+          <Pressable
+            onPress={() => router.push('/notifications')}
+            style={{ marginRight: 14, padding: 6 }}
+            accessibilityLabel="Notifications"
+          >
+            <Ionicons name="notifications-outline" size={22} color="#334155" />
+          </Pressable>
+        ),
         tabBarActiveTintColor: '#4f46e5',
         tabBarInactiveTintColor: '#64748b',
         tabBarStyle: {
@@ -52,11 +64,26 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="applications"
         options={{
-          title: 'My Applications',
-          tabBarLabel: 'Applications',
+          title: isRecruiterOrTpo ? 'Review Applicants' : 'My Applications',
+          tabBarLabel: isRecruiterOrTpo ? 'Applicants' : 'Applications',
           tabBarIcon: ({ size, focused }) => (
             <Ionicons
               name={focused ? 'document-text' : 'document-text-outline'}
+              size={size}
+              color={focused ? '#4f46e5' : '#64748b'}
+            />
+          )
+        }}
+      />
+      <Tabs.Screen
+        name="payments"
+        options={{
+          title: 'Plans & Payments',
+          tabBarLabel: 'Payments',
+          href: isStudentOrTpo ? undefined : null,
+          tabBarIcon: ({ size, focused }) => (
+            <Ionicons
+              name={focused ? 'card' : 'card-outline'}
               size={size}
               color={focused ? '#4f46e5' : '#64748b'}
             />

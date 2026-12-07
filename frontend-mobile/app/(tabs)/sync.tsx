@@ -132,6 +132,25 @@ export default function SyncAndAccountScreen() {
         </View>
       </View>
 
+      <View style={styles.quickLinksRow}>
+        <Pressable
+          style={({ pressed }) => [styles.quickLinkCard, pressed && styles.pressed]}
+          onPress={() => router.push('/notifications')}
+        >
+          <Ionicons name="notifications-outline" size={18} color="#4f46e5" />
+          <Text style={styles.quickLinkText}>Notifications</Text>
+        </Pressable>
+        {(user?.role === 'STUDENT' || user?.role === 'TPO') && (
+          <Pressable
+            style={({ pressed }) => [styles.quickLinkCard, pressed && styles.pressed]}
+            onPress={() => router.push('/(tabs)/payments')}
+          >
+            <Ionicons name="card-outline" size={18} color="#4f46e5" />
+            <Text style={styles.quickLinkText}>Subscriptions</Text>
+          </Pressable>
+        )}
+      </View>
+
       <View style={styles.sectionHeader}>
         <Ionicons name="server-outline" size={16} color="#334155" />
         <Text style={styles.sectionTitle}>Pending Offline Actions ({outbox.length})</Text>
@@ -274,5 +293,19 @@ const styles = StyleSheet.create({
   err: { fontSize: 11, color: '#be123c', marginTop: 6 },
   emptyBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: 32, gap: 6 },
   emptyTitle: { fontSize: 14, fontWeight: '700', color: '#334155' },
-  emptySub: { fontSize: 12, color: '#64748b', textAlign: 'center' }
+  emptySub: { fontSize: 12, color: '#64748b', textAlign: 'center' },
+  quickLinksRow: { flexDirection: 'row', gap: 10, marginBottom: 14 },
+  quickLinkCard: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    borderRadius: 12,
+    paddingVertical: 11
+  },
+  quickLinkText: { fontSize: 13, fontWeight: '700', color: '#1e293b' }
 });
