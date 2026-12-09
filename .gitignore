@@ -40,7 +40,7 @@ test-results/
 *.db
 
 # Logs & OS files & docs
-docs/*
+docs/
 *.log
 npm-debug.log*
 .DS_Store
