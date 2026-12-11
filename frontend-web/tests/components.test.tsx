@@ -56,6 +56,71 @@ describe('PlaceTrack Web UI Components', () => {
     vi.unstubAllGlobals();
   });
 
+  it('verifies a password reset OTP before showing and submitting strong password fields', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      const url = String(input);
+      let payload: unknown;
+      if (url === '/api/auth/session') {
+        payload = { authenticated: false, idToken: null };
+      } else if (url.endsWith('/auth/password/verify-otp')) {
+        payload = { success: true, data: { resetToken: 'verified-reset-token-12345678901234567890' } };
+      } else if (url.endsWith('/auth/password/reset')) {
+        payload = { success: true, data: { reset: true } };
+      } else {
+        payload = { success: true, data: { sent: true } };
+      }
+      return { ok: true, json: async () => payload } as Response;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <Providers>
+        <FeedbackProvider>
+          <LoginPage />
+        </FeedbackProvider>
+      </Providers>
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Forgot password?' }));
+    fireEvent.change(screen.getByLabelText('Email address'), {
+      target: { value: 'student@example.edu' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send Reset OTP' }));
+
+    const resetOtp = await screen.findByLabelText('Reset OTP');
+    fireEvent.change(resetOtp, { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify OTP' }));
+    const newPassword = await screen.findByLabelText('New password');
+    expect(screen.getByLabelText('Confirm new password')).toBeInTheDocument();
+
+    fireEvent.change(newPassword, { target: { value: 'StrongPass123!' } });
+    fireEvent.change(screen.getByLabelText('Confirm new password'), {
+      target: { value: 'DifferentPass123!' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Password' }));
+    expect(await screen.findByText('Passwords do not match.')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/auth/password/reset'))).toBe(
+      false
+    );
+
+    fireEvent.change(screen.getByLabelText('Confirm new password'), {
+      target: { value: 'StrongPass123!' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Password' }));
+    expect(
+      await screen.findByText('Password updated! Sign in with your new password.')
+    ).toBeInTheDocument();
+    const resetRequest = fetchMock.mock.calls.find(([url]) =>
+      String(url).endsWith('/auth/password/reset')
+    );
+    expect(JSON.parse(String(resetRequest?.[1]?.body))).toEqual({
+      email: 'student@example.edu',
+      resetToken: 'verified-reset-token-12345678901234567890',
+      newPassword: 'StrongPass123!'
+    });
+    vi.unstubAllGlobals();
+  });
+
   it('clears the OTP input when SignupPage transitions from form to OTP step', async () => {
     vi.stubGlobal(
       'fetch',

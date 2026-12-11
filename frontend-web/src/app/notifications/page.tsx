@@ -5,19 +5,26 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/api/client';
 import { useAuth } from '@/features/auth/AuthContext';
 import { RoleGuard } from '@/components/RoleGuard';
+import { CursorPagination } from '@/components/ui/CursorPagination';
 import { useFeedback } from '@/components/ui/Feedback';
 import { Button, Card, EmptyState, SkeletonCard } from '@/components/ui/primitives';
+import { useCursorPagination } from '@/hooks/useCursorPagination';
 import type { NotificationItem } from '@/types/api';
 
 export default function NotificationsPage() {
   const { idToken } = useAuth();
   const queryClient = useQueryClient();
   const { showFeedback } = useFeedback();
+  const pagination = useCursorPagination();
 
   const { data, isLoading } = useQuery({
-    queryKey: ['notifications'],
+    queryKey: ['notifications', pagination.cursor],
     enabled: Boolean(idToken),
-    queryFn: () => apiRequest<NotificationItem[]>('/notifications?limit=30', { token: idToken })
+    queryFn: () => {
+      const params = new URLSearchParams({ limit: '30' });
+      if (pagination.cursor) params.set('cursor', pagination.cursor);
+      return apiRequest<NotificationItem[]>(`/notifications?${params.toString()}`, { token: idToken });
+    }
   });
 
   const markReadMutation = useMutation({
@@ -69,6 +76,14 @@ export default function NotificationsPage() {
             ))}
           </div>
         )}
+        <CursorPagination
+          page={pagination.page}
+          hasPrevious={pagination.hasPrevious}
+          hasNext={Boolean(data?.meta.nextCursor)}
+          isLoading={isLoading}
+          onPrevious={pagination.previous}
+          onNext={() => pagination.next(data?.meta.nextCursor)}
+        />
       </div>
     </RoleGuard>
   );

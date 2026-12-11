@@ -17,7 +17,7 @@
     "SesSenderEmail": {
       "Type": "String",
       "Default": "noreply@example.com",
-      "Description": "Verified Amazon SES sender email address for Cognito Email OTP and notifications."
+      "Description": "Verified Amazon SES sender email address for password resets, Cognito Email OTP, and notifications."
     },
     "SesEmailIdentityArn": {
       "Type": "String",
@@ -60,7 +60,7 @@
       "Type": "String",
       "NoEcho": true,
       "MinLength": 16,
-      "Description": "HMAC salt used to sign opaque DynamoDB pagination cursors."
+      "Description": "Secret HMAC key for pagination cursors and password-reset OTP/session digests."
     }
   },
   "Conditions": {
@@ -538,6 +538,8 @@
                 "Action": [
                   "dynamodb:GetItem",
                   "dynamodb:PutItem",
+                  "dynamodb:UpdateItem",
+                  "dynamodb:DeleteItem",
                   "dynamodb:Query"
                 ],
                 "Resource": [
@@ -553,6 +555,11 @@
                 "Resource": [
                   { "Fn::GetAtt": ["PlaceTrackUserPool", "Arn"] }
                 ]
+              },
+              {
+                "Effect": "Allow",
+                "Action": ["ses:SendEmail"],
+                "Resource": "*"
               }
             ]
           }
@@ -617,6 +624,15 @@
             "Properties": {
               "ApiId": { "Ref": "PlaceTrackHttpApi" },
               "Path": "/api/v1/auth/password/forgot",
+              "Method": "POST",
+              "Auth": { "Authorizer": "NONE" }
+            }
+          },
+          "AuthVerifyResetOtp": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/auth/password/verify-otp",
               "Method": "POST",
               "Auth": { "Authorizer": "NONE" }
             }

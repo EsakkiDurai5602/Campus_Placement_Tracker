@@ -12,6 +12,7 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMobileAuth } from '../src/auth/MobileAuthContext';
 import { OfflineBanner } from '../src/components/OfflineBanner';
+import { PaginationFooter } from '../src/components/PaginationFooter';
 import { mobileApiRequest, MobileApiError } from '../src/services/apiClient';
 import type { NotificationItem, OutboxCommand } from '../src/types/domain';
 
@@ -27,11 +28,15 @@ export default function MobileNotificationsScreen() {
   const router = useRouter();
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | undefined>();
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const loadNotifications = useCallback(async () => {
     if (!user) return;
     setRefreshing(true);
+    setNextCursor(undefined);
+    setStatusMsg(null);
     try {
       if (isOnline && idToken) {
         const res = await mobileApiRequest<NotificationItem[]>('/notifications?limit=30', {
@@ -39,6 +44,7 @@ export default function MobileNotificationsScreen() {
         });
         await store.saveNotifications(user.userId, res.data, new Date().toISOString());
         setItems(res.data);
+        setNextCursor(res.meta.nextCursor);
       } else {
         setItems(await store.getCachedNotifications(user.userId));
       }
@@ -48,6 +54,28 @@ export default function MobileNotificationsScreen() {
       setRefreshing(false);
     }
   }, [user, idToken, isOnline, store]);
+
+  const loadMoreNotifications = async () => {
+    if (!user || !idToken || !isOnline || !nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    setStatusMsg(null);
+    try {
+      const params = new URLSearchParams({ limit: '30', cursor: nextCursor });
+      const res = await mobileApiRequest<NotificationItem[]>(`/notifications?${params.toString()}`, {
+        token: idToken
+      });
+      await store.saveNotifications(user.userId, res.data, new Date().toISOString());
+      setItems((current) => {
+        const existing = new Set(current.map((item) => item.notificationId));
+        return [...current, ...res.data.filter((item) => !existing.has(item.notificationId))];
+      });
+      setNextCursor(res.meta.nextCursor);
+    } catch (err) {
+      setStatusMsg(err instanceof MobileApiError ? err.message : 'Unable to load more notifications.');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     void loadNotifications();
@@ -131,6 +159,14 @@ export default function MobileNotificationsScreen() {
                 Drive updates, interview rounds, and offer notices appear here.
               </Text>
             </View>
+          }
+          ListFooterComponent={
+            <PaginationFooter
+              hasMore={Boolean(nextCursor)}
+              loading={loadingMore}
+              onLoadMore={() => void loadMoreNotifications()}
+              label="Load More Notifications"
+            />
           }
           renderItem={({ item }) => (
             <View style={[styles.card, !item.read && styles.unreadCard]}>

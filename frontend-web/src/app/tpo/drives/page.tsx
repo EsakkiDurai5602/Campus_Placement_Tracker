@@ -10,7 +10,9 @@ import { createDriveFormSchema } from '@/lib/validation/forms';
 import { useAuth } from '@/features/auth/AuthContext';
 import { RoleGuard } from '@/components/RoleGuard';
 import { ModalDialog, useFeedback } from '@/components/ui/Feedback';
+import { CursorPagination } from '@/components/ui/CursorPagination';
 import { Button, Card, ConfirmDialog, ErrorBanner, SkeletonCard, StatusPill } from '@/components/ui/primitives';
+import { useCursorPagination } from '@/hooks/useCursorPagination';
 import type { DriveStatus, PlacementDrive, UserProfile } from '@/types/api';
 
 export default function TpoDrivesPage() {
@@ -18,6 +20,8 @@ export default function TpoDrivesPage() {
   const queryClient = useQueryClient();
   const { showFeedback } = useFeedback();
   const [statusFilter, setStatusFilter] = useState<DriveStatus>('PUBLISHED');
+  const drivesPagination = useCursorPagination();
+  const recruitersPagination = useCursorPagination();
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedRecruiters, setSelectedRecruiters] = useState<string[]>([]);
   const [closeTarget, setCloseTarget] = useState<string | null>(null);
@@ -36,15 +40,23 @@ export default function TpoDrivesPage() {
   });
 
   const drivesQuery = useQuery({
-    queryKey: ['drives', 'tpo', statusFilter],
+    queryKey: ['drives', 'tpo', statusFilter, drivesPagination.cursor],
     enabled: Boolean(idToken),
-    queryFn: () => apiRequest<PlacementDrive[]>(`/drives?status=${statusFilter}&limit=25`, { token: idToken })
+    queryFn: () => {
+      const params = new URLSearchParams({ status: statusFilter, limit: '25' });
+      if (drivesPagination.cursor) params.set('cursor', drivesPagination.cursor);
+      return apiRequest<PlacementDrive[]>(`/drives?${params.toString()}`, { token: idToken });
+    }
   });
 
   const recruitersQuery = useQuery({
-    queryKey: ['tpo', 'recruiters'],
+    queryKey: ['tpo', 'recruiters', recruitersPagination.cursor],
     enabled: Boolean(idToken),
-    queryFn: () => apiRequest<UserProfile[]>('/users?role=RECRUITER&limit=100', { token: idToken })
+    queryFn: () => {
+      const params = new URLSearchParams({ role: 'RECRUITER', limit: '100' });
+      if (recruitersPagination.cursor) params.set('cursor', recruitersPagination.cursor);
+      return apiRequest<UserProfile[]>(`/users?${params.toString()}`, { token: idToken });
+    }
   });
 
   const createMutation = useMutation({
@@ -75,6 +87,7 @@ export default function TpoDrivesPage() {
       form.reset();
       setSelectedRecruiters([]);
       setCreateOpen(false);
+      drivesPagination.reset();
       setStatusFilter('DRAFT');
       void queryClient.invalidateQueries({ queryKey: ['drives'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
@@ -206,6 +219,14 @@ export default function TpoDrivesPage() {
                   })}
                 </div>
               )}
+              <CursorPagination
+                page={recruitersPagination.page}
+                hasPrevious={recruitersPagination.hasPrevious}
+                hasNext={Boolean(recruitersQuery.data?.meta.nextCursor)}
+                isLoading={recruitersQuery.isLoading}
+                onPrevious={recruitersPagination.previous}
+                onNext={() => recruitersPagination.next(recruitersQuery.data?.meta.nextCursor)}
+              />
               <label htmlFor="drv-recs" className="mt-2 block text-[11px] font-medium text-slate-500">
                 Additional Recruiter IDs (optional comma-separated)
               </label>
@@ -233,7 +254,10 @@ export default function TpoDrivesPage() {
             <Button
               key={s}
               variant={statusFilter === s ? 'primary' : 'secondary'}
-              onClick={() => setStatusFilter(s)}
+              onClick={() => {
+                drivesPagination.reset();
+                setStatusFilter(s);
+              }}
             >
               {s}
             </Button>
@@ -275,6 +299,14 @@ export default function TpoDrivesPage() {
             ))}
           </div>
         )}
+        <CursorPagination
+          page={drivesPagination.page}
+          hasPrevious={drivesPagination.hasPrevious}
+          hasNext={Boolean(drivesQuery.data?.meta.nextCursor)}
+          isLoading={drivesQuery.isLoading}
+          onPrevious={drivesPagination.previous}
+          onNext={() => drivesPagination.next(drivesQuery.data?.meta.nextCursor)}
+        />
 
         <ConfirmDialog
           open={Boolean(closeTarget)}

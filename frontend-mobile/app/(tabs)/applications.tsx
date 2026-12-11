@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useMobileAuth } from '../../src/auth/MobileAuthContext';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
+import { PaginationFooter } from '../../src/components/PaginationFooter';
 import { ApplicationWorkflowModal } from '../../src/features/applications/ApplicationWorkflowModal';
 import { mobileApiRequest, MobileApiError } from '../../src/services/apiClient';
 import type { MobileApplication, PlacementDrive } from '../../src/types/domain';
@@ -42,12 +43,20 @@ export default function MobileApplicationsScreen() {
   const [driveMap, setDriveMap] = useState<Record<string, PlacementDrive>>({});
   const [workflowTarget, setWorkflowTarget] = useState<MobileApplication | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMoreApps, setLoadingMoreApps] = useState(false);
+  const [loadingMoreDrives, setLoadingMoreDrives] = useState(false);
+  const [applicationNextCursor, setApplicationNextCursor] = useState<string | undefined>();
+  const [driveNextCursor, setDriveNextCursor] = useState<string | undefined>();
+  const [error, setError] = useState<string | null>(null);
+  const staffDrivesLoaded = useRef(false);
 
   const isStaff = user?.role === 'RECRUITER' || user?.role === 'TPO';
 
   const loadApps = useCallback(async () => {
     if (!user) return;
     setRefreshing(true);
+    setApplicationNextCursor(undefined);
+    setError(null);
     try {
       let cachedDrives = await store.getCachedDrives(user.userId);
 
@@ -56,8 +65,12 @@ export default function MobileApplicationsScreen() {
           const driveRes = await mobileApiRequest<PlacementDrive[]>('/drives?limit=50', {
             token: idToken
           });
-          cachedDrives = driveRes.data;
-          await store.saveDrives(user.userId, cachedDrives, new Date().toISOString());
+          await store.saveDrives(user.userId, driveRes.data, new Date().toISOString());
+          cachedDrives = await store.getCachedDrives(user.userId);
+          if (!staffDrivesLoaded.current) {
+            setDriveNextCursor(driveRes.meta.nextCursor);
+            staffDrivesLoaded.current = true;
+          }
           setDrives(cachedDrives);
 
           const targetDriveId = selectedDriveId ?? cachedDrives[0]?.driveId ?? null;
@@ -71,6 +84,7 @@ export default function MobileApplicationsScreen() {
               { token: idToken }
             );
             setApps(appsRes.data.map((a) => ({ ...a, localSyncState: 'SYNCED' })));
+            setApplicationNextCursor(appsRes.meta.nextCursor);
           } else {
             setApps([]);
           }
@@ -82,22 +96,9 @@ export default function MobileApplicationsScreen() {
           '/users/me/applications?limit=50',
           { token: idToken }
         );
+        setApplicationNextCursor(res.meta.nextCursor);
         const mapped: MobileApplication[] = res.data.map((a) => ({ ...a, localSyncState: 'SYNCED' }));
         await store.saveSyncedApplications(user.userId, mapped, new Date().toISOString());
-
-        const knownIds = new Set(cachedDrives.map((d) => d.driveId));
-        const needsDriveLookup = mapped.some((a) => !a.companyName && !knownIds.has(a.driveId));
-        if (needsDriveLookup) {
-          try {
-            const driveRes = await mobileApiRequest<PlacementDrive[]>('/drives?limit=100', {
-              token: idToken
-            });
-            await store.saveDrives(user.userId, driveRes.data, new Date().toISOString());
-            cachedDrives = driveRes.data;
-          } catch {
-            // Keep existing cached drives if lookup fails
-          }
-        }
       }
 
       setDrives(cachedDrives);
@@ -114,6 +115,75 @@ export default function MobileApplicationsScreen() {
       setRefreshing(false);
     }
   }, [user, isOnline, idToken, isStaff, selectedDriveId, store]);
+
+  const loadMoreDrives = useCallback(async () => {
+    if (!user || !idToken || !isOnline || !driveNextCursor || loadingMoreDrives) return;
+    setLoadingMoreDrives(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams({ limit: '50', cursor: driveNextCursor });
+      const res = await mobileApiRequest<PlacementDrive[]>(`/drives?${params.toString()}`, {
+        token: idToken
+      });
+      await store.saveDrives(user.userId, res.data, new Date().toISOString());
+      setDrives((current) => {
+        const existing = new Set(current.map((drive) => drive.driveId));
+        return [...current, ...res.data.filter((drive) => !existing.has(drive.driveId))];
+      });
+      setDriveMap((current) => ({ ...current, ...toDriveMap(res.data) }));
+      setDriveNextCursor(res.meta.nextCursor);
+    } catch (err) {
+      setError(err instanceof MobileApiError ? err.message : 'Unable to load more drives.');
+    } finally {
+      setLoadingMoreDrives(false);
+    }
+  }, [user, idToken, isOnline, driveNextCursor, loadingMoreDrives, store]);
+
+  const loadMoreApplications = useCallback(async () => {
+    if (!user || !idToken || !isOnline || !applicationNextCursor || loadingMoreApps) return;
+    setLoadingMoreApps(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams({ limit: '50', cursor: applicationNextCursor });
+      if (isStaff) {
+        const targetDriveId = selectedDriveId ?? drives[0]?.driveId;
+        if (!targetDriveId) return;
+        const res = await mobileApiRequest<Array<Omit<MobileApplication, 'localSyncState'>>>(
+          `/drives/${targetDriveId}/applications?${params.toString()}`,
+          { token: idToken }
+        );
+        const page = res.data.map((app) => ({ ...app, localSyncState: 'SYNCED' as const }));
+        setApps((current) => {
+          const existing = new Set(current.map((app) => app.applicationId));
+          return [...current, ...page.filter((app) => !existing.has(app.applicationId))];
+        });
+        setApplicationNextCursor(res.meta.nextCursor);
+      } else {
+        const res = await mobileApiRequest<Array<Omit<MobileApplication, 'localSyncState'>>>(
+          `/users/me/applications?${params.toString()}`,
+          { token: idToken }
+        );
+        const page = res.data.map((app) => ({ ...app, localSyncState: 'SYNCED' as const }));
+        await store.saveSyncedApplications(user.userId, page, new Date().toISOString());
+        setApps(await store.getCachedApplications(user.userId));
+        setApplicationNextCursor(res.meta.nextCursor);
+      }
+    } catch (err) {
+      setError(err instanceof MobileApiError ? err.message : 'Unable to load more applications.');
+    } finally {
+      setLoadingMoreApps(false);
+    }
+  }, [
+    user,
+    idToken,
+    isOnline,
+    applicationNextCursor,
+    loadingMoreApps,
+    isStaff,
+    selectedDriveId,
+    drives,
+    store
+  ]);
 
   useEffect(() => {
     void loadApps();
@@ -182,6 +252,7 @@ export default function MobileApplicationsScreen() {
   return (
     <View style={styles.container}>
       <OfflineBanner onManualSync={loadApps} />
+      {error && <Text style={styles.errorText}>{error}</Text>}
 
       {isStaff ? (
         <View style={styles.driveSelectorWrap}>
@@ -205,6 +276,17 @@ export default function MobileApplicationsScreen() {
                 </Pressable>
               );
             })}
+            {driveNextCursor && (
+              <Pressable
+                style={styles.driveChip}
+                disabled={loadingMoreDrives}
+                onPress={() => void loadMoreDrives()}
+              >
+                <Text style={styles.driveChipText}>
+                  {loadingMoreDrives ? 'Loading...' : 'Load More Drives'}
+                </Text>
+              </Pressable>
+            )}
           </ScrollView>
         </View>
       ) : (
@@ -246,6 +328,14 @@ export default function MobileApplicationsScreen() {
                 : 'Open a placement drive to apply online or queue offline.'}
             </Text>
           </View>
+        }
+        ListFooterComponent={
+          <PaginationFooter
+            hasMore={Boolean(applicationNextCursor)}
+            loading={loadingMoreApps}
+            onLoadMore={() => void loadMoreApplications()}
+            label="Load More Applications"
+          />
         }
         renderItem={({ item }) => {
           const isPending = item.localSyncState === 'PENDING_SYNC';
@@ -513,6 +603,7 @@ const styles = StyleSheet.create({
   },
   rejectText: { fontSize: 12, fontWeight: '700', color: '#be123c' },
   emptyBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: 48, gap: 6 },
+  errorText: { color: '#be123c', fontSize: 12, marginBottom: 8 },
   emptyTitle: { fontSize: 15, fontWeight: '700', color: '#334155', marginTop: 6 },
   emptySub: { fontSize: 12, color: '#64748b', textAlign: 'center' }
 });

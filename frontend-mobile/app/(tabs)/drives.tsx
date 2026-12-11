@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useMobileAuth } from '../../src/auth/MobileAuthContext';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
+import { PaginationFooter } from '../../src/components/PaginationFooter';
 import { mobileApiRequest } from '../../src/services/apiClient';
 import type { PlacementDrive } from '../../src/types/domain';
 
@@ -23,17 +24,23 @@ export default function MobileDrivesScreen() {
   const router = useRouter();
   const [drives, setDrives] = useState<PlacementDrive[]>([]);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [selectedDept, setSelectedDept] = useState<string>('ALL');
 
   const loadDrives = useCallback(async () => {
     if (!user) return;
     setRefreshing(true);
+    setNextCursor(undefined);
+    setError(null);
     try {
       if (isOnline && idToken) {
         const res = await mobileApiRequest<PlacementDrive[]>('/drives?limit=40', { token: idToken });
         await store.saveDrives(user.userId, res.data, new Date().toISOString());
         setDrives(res.data);
+        setNextCursor(res.meta.nextCursor);
       } else {
         setDrives(await store.getCachedDrives(user.userId));
       }
@@ -43,6 +50,28 @@ export default function MobileDrivesScreen() {
       setRefreshing(false);
     }
   }, [user, isOnline, idToken, store]);
+
+  const loadMoreDrives = useCallback(async () => {
+    if (!user || !idToken || !isOnline || !nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams({ limit: '40', cursor: nextCursor });
+      const res = await mobileApiRequest<PlacementDrive[]>(`/drives?${params.toString()}`, {
+        token: idToken
+      });
+      await store.saveDrives(user.userId, res.data, new Date().toISOString());
+      setDrives((current) => {
+        const existing = new Set(current.map((drive) => drive.driveId));
+        return [...current, ...res.data.filter((drive) => !existing.has(drive.driveId))];
+      });
+      setNextCursor(res.meta.nextCursor);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load more drives.');
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [user, idToken, isOnline, nextCursor, loadingMore, store]);
 
   useEffect(() => {
     void loadDrives();
@@ -65,6 +94,7 @@ export default function MobileDrivesScreen() {
   return (
     <View style={styles.container}>
       <OfflineBanner onManualSync={loadDrives} />
+      {error && <Text style={styles.errorText}>{error}</Text>}
 
       <View style={styles.searchBar}>
         <Ionicons name="search-outline" size={18} color="#64748b" />
@@ -116,6 +146,14 @@ export default function MobileDrivesScreen() {
             <Text style={styles.emptyTitle}>No placement drives found</Text>
             <Text style={styles.emptySub}>Pull down to refresh or adjust your search filters.</Text>
           </View>
+        }
+        ListFooterComponent={
+          <PaginationFooter
+            hasMore={Boolean(nextCursor)}
+            loading={loadingMore}
+            onLoadMore={() => void loadMoreDrives()}
+            label="Load More Drives"
+          />
         }
         renderItem={({ item }) => {
           const initials = item.companyName.slice(0, 2).toUpperCase();
@@ -261,6 +299,7 @@ const styles = StyleSheet.create({
   ctaRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   ctaText: { fontSize: 12, fontWeight: '700', color: '#4f46e5' },
   emptyBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: 48, gap: 6 },
+  errorText: { color: '#be123c', fontSize: 12, marginBottom: 8 },
   emptyTitle: { fontSize: 15, fontWeight: '700', color: '#334155', marginTop: 6 },
   emptySub: { fontSize: 12, color: '#64748b', textAlign: 'center' }
 });

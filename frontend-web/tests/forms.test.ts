@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_FILE_SIZE_BYTES,
   otpFormSchema,
+  passwordResetFormSchema,
   signupFormSchema,
   validateUploadFileClient
 } from '@/lib/validation/forms';
@@ -21,6 +22,24 @@ describe('Web Form & Upload Validation', () => {
 
     expect(() => otpFormSchema.parse({ otp: 'abc' })).toThrow();
     expect(otpFormSchema.parse({ otp: '123456' }).otp).toBe('123456');
+    expect(
+      passwordResetFormSchema.parse({
+        newPassword: 'StrongPass123!',
+        confirmPassword: 'StrongPass123!'
+      }).newPassword
+    ).toBe('StrongPass123!');
+    expect(() =>
+      passwordResetFormSchema.parse({
+        newPassword: 'StrongPass123!',
+        confirmPassword: 'DifferentPass123!'
+      })
+    ).toThrow(/Passwords do not match/);
+    expect(() =>
+      passwordResetFormSchema.parse({
+        newPassword: 'Password123 ',
+        confirmPassword: 'Password123 '
+      })
+    ).toThrow(/special character/);
   });
 
   it('allows PDF/JPG/PNG <= 5 MB and rejects SVG or oversized files', () => {

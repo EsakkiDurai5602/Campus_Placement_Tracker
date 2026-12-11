@@ -114,6 +114,10 @@ export const Keys = {
     PK: `IDEMPOTENCY#${scope}#${key}`,
     SK: 'REQUEST'
   }),
+  passwordReset: (emailHash: string) => ({
+    PK: `PASSWORD_RESET#${emailHash}`,
+    SK: 'CHALLENGE'
+  }),
   auditEvent: (entityType: string, entityId: string, timestamp: string, eventId: string) => ({
     PK: `ENTITY#${entityType}#${entityId}`,
     SK: `AUDIT#${timestamp}#${eventId}`,

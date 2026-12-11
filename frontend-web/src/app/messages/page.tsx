@@ -223,7 +223,7 @@ function MessagesContent() {
                           className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}
                         >
                           <span className="mb-1 text-[11px] font-medium text-slate-500">
-                            {mine ? 'You' : `${msg.senderName} (${msg.senderRole})`} •{' '}
+                            {mine ? 'You' : msg.senderName} •{' '}
                             {new Date(msg.createdAt).toLocaleTimeString([], {
                               hour: '2-digit',
                               minute: '2-digit'

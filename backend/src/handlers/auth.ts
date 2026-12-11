@@ -7,8 +7,11 @@ import { getDynamoDocClient } from '../repositories/dynamoClient.js';
 import { UserRepository } from '../repositories/userRepository.js';
 import { AuditRepository as AuditRepoImpl } from '../repositories/auditRepository.js';
 import { CognitoAuthService } from '../services/cognitoAuthService.js';
+import { PasswordResetService } from '../services/passwordResetService.js';
+import { PasswordResetRepository } from '../repositories/passwordResetRepository.js';
+import { SESClient } from '@aws-sdk/client-ses';
 import { getEnv } from '../shared/env.js';
-import { NotFoundError } from '../shared/errors.js';
+import { AppError, NotFoundError } from '../shared/errors.js';
 import { InMemoryRateLimiter } from '../shared/rateLimiter.js';
 import { jsonSuccess } from '../shared/response.js';
 
@@ -23,7 +26,8 @@ import {
   resendOtpSchema,
   resetPasswordSchema,
   setPasswordSchema,
-  signupSchema
+  signupSchema,
+  verifyResetOtpSchema
 } from '../validation/authSchemas.js';
 import { parseJsonBody, withHttpErrorBoundary } from './httpUtils.js';
 
@@ -32,6 +36,10 @@ export interface AuthHandlerDeps {
   userRepo: Pick<UserRepository, 'createUser' | 'getUserById' | 'getUserByEmail'>;
   auditRepo: Pick<AuditRepository, 'recordEvent'>;
   jwtVerifier: JwtVerifier;
+  passwordResetService?: Pick<
+    PasswordResetService,
+    'requestCode' | 'verifyCode' | 'resetPassword'
+  >;
 }
 
 export function createAuthHandler(deps: AuthHandlerDeps) {
@@ -113,17 +121,28 @@ export function createAuthHandler(deps: AuthHandlerDeps) {
 
       if (method === 'POST' && path.endsWith('/auth/password/forgot')) {
         const input = forgotPasswordSchema.parse(parseJsonBody(event));
-        const result = await deps.cognitoAuthService.forgotPassword(input.email);
+        if (!deps.passwordResetService) {
+          throw new AppError('RESET_UNAVAILABLE', 'Password reset is not configured.', 503);
+        }
+        const result = await deps.passwordResetService.requestCode(input.email);
+        return jsonSuccess(result, { requestId }, 200, origin, env.ALLOWED_WEB_ORIGINS);
+      }
+
+      if (method === 'POST' && path.endsWith('/auth/password/verify-otp')) {
+        const input = verifyResetOtpSchema.parse(parseJsonBody(event));
+        if (!deps.passwordResetService) {
+          throw new AppError('RESET_UNAVAILABLE', 'Password reset is not configured.', 503);
+        }
+        const result = await deps.passwordResetService.verifyCode(input.email, input.otp);
         return jsonSuccess(result, { requestId }, 200, origin, env.ALLOWED_WEB_ORIGINS);
       }
 
       if (method === 'POST' && path.endsWith('/auth/password/reset')) {
         const input = resetPasswordSchema.parse(parseJsonBody(event));
-        const result = await deps.cognitoAuthService.confirmForgotPassword(
-          input.email,
-          input.otp,
-          input.newPassword
-        );
+        if (!deps.passwordResetService) {
+          throw new AppError('RESET_UNAVAILABLE', 'Password reset is not configured.', 503);
+        }
+        const result = await deps.passwordResetService.resetPassword(input);
         return jsonSuccess(result, { requestId }, 200, origin, env.ALLOWED_WEB_ORIGINS);
       }
 
@@ -173,19 +192,29 @@ export async function handler(
   if (!defaultHandler) {
     const env = getEnv();
     const docClient = getDynamoDocClient(env.AWS_REGION);
+    const cognitoAuthService = new CognitoAuthService(
+      env.AWS_REGION,
+      env.COGNITO_USER_POOL_ID,
+      env.COGNITO_CLIENT_ID
+    );
+    const userRepo = new UserRepository(docClient, env.DYNAMODB_TABLE_NAME);
     defaultHandler = createAuthHandler({
-      cognitoAuthService: new CognitoAuthService(
-        env.AWS_REGION,
-        env.COGNITO_USER_POOL_ID,
-        env.COGNITO_CLIENT_ID
-      ),
-      userRepo: new UserRepository(docClient, env.DYNAMODB_TABLE_NAME),
+      cognitoAuthService,
+      userRepo,
       auditRepo: new AuditRepoImpl(docClient, env.DYNAMODB_TABLE_NAME),
       jwtVerifier: createCognitoJwtVerifier({
         region: env.AWS_REGION,
         userPoolId: env.COGNITO_USER_POOL_ID,
         clientId: env.COGNITO_CLIENT_ID
-      })
+      }),
+      passwordResetService: new PasswordResetService(
+        new PasswordResetRepository(docClient, env.DYNAMODB_TABLE_NAME),
+        userRepo,
+        new SESClient({ region: env.AWS_REGION }),
+        env.SES_SENDER_EMAIL,
+        cognitoAuthService,
+        env.CURSOR_SIGNING_SALT
+      )
     });
   }
   return defaultHandler(event);

@@ -16,7 +16,9 @@ import { apiRequest, ApiClientError } from '@/lib/api/client';
 import { useAuth } from '@/features/auth/AuthContext';
 import { RoleGuard } from '@/components/RoleGuard';
 import { ModalDialog, useFeedback } from '@/components/ui/Feedback';
+import { CursorPagination } from '@/components/ui/CursorPagination';
 import { Button, Card, EmptyState, ErrorBanner, SkeletonCard, StatusPill } from '@/components/ui/primitives';
+import { useCursorPagination } from '@/hooks/useCursorPagination';
 import type { Application, ApplicationStatus, InterviewRound, PlacementDrive } from '@/types/api';
 
 function ApplicantWorkflowPanel({
@@ -230,22 +232,32 @@ export default function RecruiterDashboardPage() {
   const [selectedDriveId, setSelectedDriveId] = useState<string | null>(null);
   const [workflowTarget, setWorkflowTarget] = useState<Application | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const drivesPagination = useCursorPagination();
+  const applicationsPagination = useCursorPagination();
 
   const drivesQuery = useQuery({
-    queryKey: ['drives', 'recruiter'],
+    queryKey: ['drives', 'recruiter', drivesPagination.cursor],
     enabled: Boolean(idToken),
-    queryFn: () => apiRequest<PlacementDrive[]>('/drives?limit=25', { token: idToken })
+    queryFn: () => {
+      const params = new URLSearchParams({ limit: '25' });
+      if (drivesPagination.cursor) params.set('cursor', drivesPagination.cursor);
+      return apiRequest<PlacementDrive[]>(`/drives?${params.toString()}`, { token: idToken });
+    }
   });
 
   const activeDriveId = selectedDriveId ?? drivesQuery.data?.data[0]?.driveId ?? null;
 
   const applicantsQuery = useQuery({
-    queryKey: ['applications', 'drive', activeDriveId],
+    queryKey: ['applications', 'drive', activeDriveId, applicationsPagination.cursor],
     enabled: Boolean(idToken && activeDriveId),
-    queryFn: () =>
-      apiRequest<Application[]>(`/drives/${activeDriveId}/applications?limit=50`, {
-        token: idToken
-      })
+    queryFn: () => {
+      const params = new URLSearchParams({ limit: '50' });
+      if (applicationsPagination.cursor) params.set('cursor', applicationsPagination.cursor);
+      return apiRequest<Application[]>(
+        `/drives/${activeDriveId}/applications?${params.toString()}`,
+        { token: idToken }
+      );
+    }
   });
 
   const statusMutation = useMutation({
@@ -315,7 +327,10 @@ export default function RecruiterDashboardPage() {
                   <button
                     key={d.driveId}
                     type="button"
-                    onClick={() => setSelectedDriveId(d.driveId)}
+                    onClick={() => {
+                      applicationsPagination.reset();
+                      setSelectedDriveId(d.driveId);
+                    }}
                     className={`w-full rounded-xl px-3 py-2.5 text-left text-sm transition ${
                       activeDriveId === d.driveId
                         ? 'bg-indigo-50 font-semibold text-indigo-700'
@@ -327,6 +342,22 @@ export default function RecruiterDashboardPage() {
                   </button>
                 ))}
               </div>
+              <CursorPagination
+                page={drivesPagination.page}
+                hasPrevious={drivesPagination.hasPrevious}
+                hasNext={Boolean(drivesQuery.data?.meta.nextCursor)}
+                isLoading={drivesQuery.isLoading}
+                onPrevious={() => {
+                  applicationsPagination.reset();
+                  setSelectedDriveId(null);
+                  drivesPagination.previous();
+                }}
+                onNext={() => {
+                  applicationsPagination.reset();
+                  setSelectedDriveId(null);
+                  drivesPagination.next(drivesQuery.data?.meta.nextCursor);
+                }}
+              />
             </Card>
 
             <Card className="space-y-4 lg:col-span-3">
@@ -425,6 +456,14 @@ export default function RecruiterDashboardPage() {
                   ))}
                 </div>
               )}
+              <CursorPagination
+                page={applicationsPagination.page}
+                hasPrevious={applicationsPagination.hasPrevious}
+                hasNext={Boolean(applicantsQuery.data?.meta.nextCursor)}
+                isLoading={applicantsQuery.isLoading}
+                onPrevious={applicationsPagination.previous}
+                onNext={() => applicationsPagination.next(applicantsQuery.data?.meta.nextCursor)}
+              />
             </Card>
           </div>
         )}

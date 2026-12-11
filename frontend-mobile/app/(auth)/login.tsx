@@ -17,6 +17,7 @@ import { useMobileAuth } from '../../src/auth/MobileAuthContext';
 import { mobileApiRequest, MobileApiError } from '../../src/services/apiClient';
 
 type AuthMethod = 'PASSWORD' | 'OTP';
+type PasswordResetStep = 'NONE' | 'REQUEST' | 'VERIFY_OTP' | 'SET_PASSWORD';
 
 export default function MobileLoginScreen() {
   const router = useRouter();
@@ -27,6 +28,12 @@ export default function MobileLoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [session, setSession] = useState<string | null>(null);
   const [otp, setOtp] = useState('');
+  const [resetStep, setResetStep] = useState<PasswordResetStep>('NONE');
+  const [resetOtp, setResetOtp] = useState('');
+  const [resetToken, setResetToken] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -112,6 +119,98 @@ export default function MobileLoginScreen() {
     }
   };
 
+  const closePasswordReset = () => {
+    setResetStep('NONE');
+    setResetOtp('');
+    setResetToken('');
+    setNewPassword('');
+    setConfirmNewPassword('');
+    setError(null);
+  };
+
+  const handleRequestPasswordReset = async () => {
+    if (!email.trim()) {
+      setError('Enter your registered email address.');
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      await mobileApiRequest('/auth/password/forgot', {
+        method: 'POST',
+        body: { email: email.trim().toLowerCase() }
+      });
+      setResetStep('VERIFY_OTP');
+    } catch (err) {
+      setError(err instanceof MobileApiError ? err.message : 'Unable to send a reset code.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVerifyPasswordResetOtp = async () => {
+    if (!/^\d{6,8}$/.test(resetOtp.trim())) {
+      setError('Enter the 6 to 8 digit reset code.');
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      const response = await mobileApiRequest<{ resetToken: string }>(
+        '/auth/password/verify-otp',
+        {
+          method: 'POST',
+          body: { email: email.trim().toLowerCase(), otp: resetOtp.trim() }
+        }
+      );
+      setResetToken(response.data.resetToken);
+      setResetStep('SET_PASSWORD');
+    } catch (err) {
+      setError(err instanceof MobileApiError ? err.message : 'Invalid or expired reset code.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCompletePasswordReset = async () => {
+    if (
+      newPassword.length < 8 ||
+      newPassword.length > 128 ||
+      !/[a-z]/.test(newPassword) ||
+      !/[A-Z]/.test(newPassword) ||
+      !/\d/.test(newPassword) ||
+      !/[^A-Za-z0-9\s]/.test(newPassword)
+    ) {
+      setError('Use 8–128 characters with uppercase and lowercase letters, a number, and a special character.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      await mobileApiRequest('/auth/password/reset', {
+        method: 'POST',
+        body: {
+          email: email.trim().toLowerCase(),
+          resetToken,
+          newPassword
+        }
+      });
+      closePasswordReset();
+      setPassword('');
+      setMethod('PASSWORD');
+      setError(null);
+      setNotice('Password updated. Sign in using your new password.');
+    } catch (err) {
+      setError(err instanceof MobileApiError ? err.message : 'Unable to update password.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.safe}>
       <KeyboardAvoidingView
@@ -145,47 +244,63 @@ export default function MobileLoginScreen() {
           </View>
 
           <View style={styles.card}>
-            <View style={styles.authMethodRow}>
-              <Pressable
-                style={[styles.authMethodBtn, method === 'PASSWORD' && styles.authMethodBtnActive]}
-                onPress={() => {
-                  setMethod('PASSWORD');
-                  setError(null);
-                }}
-              >
-                <Text
-                  style={[
-                    styles.authMethodText,
-                    method === 'PASSWORD' && styles.authMethodTextActive
-                  ]}
+            {resetStep === 'NONE' && (
+              <View style={styles.authMethodRow}>
+                <Pressable
+                  style={[styles.authMethodBtn, method === 'PASSWORD' && styles.authMethodBtnActive]}
+                  onPress={() => {
+                    setMethod('PASSWORD');
+                    setError(null);
+                    setNotice(null);
+                  }}
                 >
-                  Password
-                </Text>
-              </Pressable>
-              <Pressable
-                style={[styles.authMethodBtn, method === 'OTP' && styles.authMethodBtnActive]}
-                onPress={() => {
-                  setMethod('OTP');
-                  setError(null);
-                }}
-              >
-                <Text
-                  style={[styles.authMethodText, method === 'OTP' && styles.authMethodTextActive]}
+                  <Text
+                    style={[
+                      styles.authMethodText,
+                      method === 'PASSWORD' && styles.authMethodTextActive
+                    ]}
+                  >
+                    Password
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.authMethodBtn, method === 'OTP' && styles.authMethodBtnActive]}
+                  onPress={() => {
+                    setMethod('OTP');
+                    setError(null);
+                    setNotice(null);
+                  }}
                 >
-                  Email OTP
-                </Text>
-              </Pressable>
-            </View>
+                  <Text
+                    style={[styles.authMethodText, method === 'OTP' && styles.authMethodTextActive]}
+                  >
+                    Email OTP
+                  </Text>
+                </Pressable>
+              </View>
+            )}
 
             <Text style={styles.cardTitle}>
-              {method === 'PASSWORD'
+              {resetStep !== 'NONE'
+                ? resetStep === 'REQUEST'
+                  ? 'Request a reset code'
+                  : resetStep === 'VERIFY_OTP'
+                  ? 'Verify reset code'
+                  : 'Choose a new password'
+                : method === 'PASSWORD'
                 ? 'Sign in with Password'
                 : session
                 ? 'Enter Verification Code'
                 : 'Sign in with Email OTP'}
             </Text>
             <Text style={styles.sub}>
-              {method === 'PASSWORD'
+              {resetStep !== 'NONE'
+                ? resetStep === 'REQUEST'
+                  ? 'We will email a one-time code if this account is registered.'
+                  : resetStep === 'VERIFY_OTP'
+                  ? `Enter the reset code sent to ${email.trim().toLowerCase()}.`
+                  : 'Use uppercase and lowercase letters, a number, and a special character.'
+                : method === 'PASSWORD'
                 ? 'Enter your PlaceTrack email and password.'
                 : session
                 ? `Enter the 6–8 digit OTP sent to ${email.trim().toLowerCase()}`
@@ -198,8 +313,126 @@ export default function MobileLoginScreen() {
                 <Text style={styles.errorText}>{error}</Text>
               </View>
             )}
+            {notice && (
+              <View style={styles.noticeBox}>
+                <Ionicons name="checkmark-circle" size={18} color="#15803d" />
+                <Text style={styles.noticeText}>{notice}</Text>
+              </View>
+            )}
 
-            {method === 'PASSWORD' ? (
+            {resetStep !== 'NONE' ? (
+              <>
+                {(resetStep === 'REQUEST' || resetStep === 'VERIFY_OTP') && (
+                  <>
+                    <Text style={styles.label}>Account email</Text>
+                    <View style={styles.inputRow}>
+                      <Ionicons name="mail-outline" size={18} color="#64748b" />
+                      <TextInput
+                        style={styles.input}
+                        placeholder="student@campus.edu"
+                        placeholderTextColor="#94a3b8"
+                        autoCapitalize="none"
+                        keyboardType="email-address"
+                        editable={resetStep === 'REQUEST'}
+                        value={email}
+                        onChangeText={setEmail}
+                      />
+                    </View>
+                  </>
+                )}
+                {resetStep === 'VERIFY_OTP' && (
+                  <>
+                    <Text style={styles.label}>Reset code</Text>
+                    <View style={styles.inputRow}>
+                      <Ionicons name="key-outline" size={18} color="#64748b" />
+                      <TextInput
+                        style={styles.input}
+                        placeholder="Enter 6–8 digit code"
+                        placeholderTextColor="#94a3b8"
+                        keyboardType="number-pad"
+                        value={resetOtp}
+                        onChangeText={setResetOtp}
+                      />
+                    </View>
+                  </>
+                )}
+                {resetStep === 'SET_PASSWORD' && (
+                  <>
+                    <Text style={styles.label}>New password</Text>
+                    <View style={styles.inputRow}>
+                      <Ionicons name="lock-closed-outline" size={18} color="#64748b" />
+                      <TextInput
+                        style={styles.input}
+                        placeholder="New strong password"
+                        placeholderTextColor="#94a3b8"
+                        secureTextEntry
+                        autoCapitalize="none"
+                        value={newPassword}
+                        onChangeText={setNewPassword}
+                      />
+                    </View>
+                    <Text style={styles.label}>Confirm new password</Text>
+                    <View style={styles.inputRow}>
+                      <Ionicons name="lock-closed-outline" size={18} color="#64748b" />
+                      <TextInput
+                        style={styles.input}
+                        placeholder="Re-enter new password"
+                        placeholderTextColor="#94a3b8"
+                        secureTextEntry
+                        autoCapitalize="none"
+                        value={confirmNewPassword}
+                        onChangeText={setConfirmNewPassword}
+                      />
+                    </View>
+                  </>
+                )}
+                <View style={styles.btnRow}>
+                  <Pressable
+                    style={styles.secondaryBtn}
+                    onPress={() => {
+                      if (resetStep === 'SET_PASSWORD') {
+                        closePasswordReset();
+                      } else if (resetStep === 'VERIFY_OTP') {
+                        setResetStep('REQUEST');
+                      } else {
+                        closePasswordReset();
+                      }
+                      setError(null);
+                    }}
+                    disabled={busy}
+                  >
+                    <Ionicons name="arrow-back" size={16} color="#334155" />
+                    <Text style={styles.secondaryBtnText}>
+                      {resetStep === 'REQUEST' || resetStep === 'SET_PASSWORD' ? 'Cancel' : 'Back'}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    style={({ pressed }) => [styles.btn, styles.flex, pressed && styles.btnPressed]}
+                    onPress={() => {
+                      if (resetStep === 'REQUEST') void handleRequestPasswordReset();
+                      else if (resetStep === 'VERIFY_OTP') void handleVerifyPasswordResetOtp();
+                      else void handleCompletePasswordReset();
+                    }}
+                    disabled={busy}
+                  >
+                    {busy ? (
+                      <ActivityIndicator color="#ffffff" size="small" />
+                    ) : (
+                      <>
+                        <Ionicons name="shield-checkmark-outline" size={18} color="#ffffff" />
+                        <Text style={styles.btnText}>
+                          {resetStep === 'REQUEST'
+                            ? 'Send reset code'
+                            : resetStep === 'VERIFY_OTP'
+                            ? 'Verify code'
+                            : 'Update password'}
+                        </Text>
+                      </>
+                    )}
+                  </Pressable>
+                </View>
+              </>
+            ) : method === 'PASSWORD' ? (
               <>
                 <Text style={styles.label}>Email address</Text>
                 <View style={styles.inputRow}>
@@ -235,6 +468,18 @@ export default function MobileLoginScreen() {
                     />
                   </Pressable>
                 </View>
+
+                <Pressable
+                  onPress={() => {
+                    setResetStep('REQUEST');
+                    setError(null);
+                    setNotice(null);
+                  }}
+                  style={styles.forgotPasswordBtn}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.forgotPasswordText}>Forgot password?</Text>
+                </Pressable>
 
                 <Pressable
                   style={({ pressed }) => [styles.btn, pressed && styles.btnPressed]}
@@ -421,6 +666,18 @@ const styles = StyleSheet.create({
     marginBottom: 14
   },
   errorText: { flex: 1, color: '#be123c', fontSize: 13, fontWeight: '500' },
+  noticeBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#f0fdf4',
+    borderWidth: 1,
+    borderColor: '#bbf7d0',
+    padding: 10,
+    borderRadius: 10,
+    marginBottom: 14
+  },
+  noticeText: { flex: 1, color: '#15803d', fontSize: 13, fontWeight: '500' },
   label: { fontSize: 12, fontWeight: '700', color: '#334155', marginBottom: 6 },
   inputRow: {
     flexDirection: 'row',
@@ -467,5 +724,7 @@ const styles = StyleSheet.create({
     marginTop: 20,
     paddingVertical: 8
   },
+  forgotPasswordBtn: { alignSelf: 'flex-end', marginTop: -8, marginBottom: 14, paddingVertical: 4 },
+  forgotPasswordText: { color: '#4f46e5', fontWeight: '700', fontSize: 12 },
   linkText: { color: '#4f46e5', fontWeight: '700', fontSize: 14 }
 });

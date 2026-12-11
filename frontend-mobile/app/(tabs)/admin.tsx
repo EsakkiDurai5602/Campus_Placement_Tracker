@@ -13,6 +13,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useMobileAuth } from '../../src/auth/MobileAuthContext';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
+import { PaginationFooter } from '../../src/components/PaginationFooter';
 import { mobileApiRequest, MobileApiError } from '../../src/services/apiClient';
 import type {
   AuditEvent,
@@ -32,6 +33,8 @@ export default function MobileAdminScreen() {
   const [driveStatus, setDriveStatus] = useState<DriveStatus>('PUBLISHED');
   const [drives, setDrives] = useState<PlacementDrive[]>([]);
   const [loadingDrives, setLoadingDrives] = useState(false);
+  const [loadingMoreDrives, setLoadingMoreDrives] = useState(false);
+  const [drivesNextCursor, setDrivesNextCursor] = useState<string | undefined>();
   const [showAddDrive, setShowAddDrive] = useState(false);
   const [companyName, setCompanyName] = useState('');
   const [roleTitle, setRoleTitle] = useState('');
@@ -44,12 +47,16 @@ export default function MobileAdminScreen() {
   // Student monitoring state
   const [students, setStudents] = useState<UserProfile[]>([]);
   const [loadingStudents, setLoadingStudents] = useState(false);
+  const [loadingMoreStudents, setLoadingMoreStudents] = useState(false);
+  const [studentsNextCursor, setStudentsNextCursor] = useState<string | undefined>();
   const [studentSearch, setStudentSearch] = useState('');
 
   // Staff provisioning, audit & summary state
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [loadingAudit, setLoadingAudit] = useState(false);
+  const [loadingMoreAudit, setLoadingMoreAudit] = useState(false);
+  const [auditNextCursor, setAuditNextCursor] = useState<string | undefined>();
   const [staffEmail, setStaffEmail] = useState('');
   const [staffName, setStaffName] = useState('');
   const [staffRole, setStaffRole] = useState<'RECRUITER' | 'TPO'>('RECRUITER');
@@ -62,12 +69,14 @@ export default function MobileAdminScreen() {
   const loadDrives = useCallback(async () => {
     if (!idToken) return;
     setLoadingDrives(true);
+    setDrivesNextCursor(undefined);
     setError(null);
     try {
       const res = await mobileApiRequest<PlacementDrive[]>(`/drives?status=${driveStatus}&limit=40`, {
         token: idToken
       });
       setDrives(res.data);
+      setDrivesNextCursor(res.meta.nextCursor);
     } catch (err) {
       setError(err instanceof MobileApiError ? err.message : 'Unable to fetch drives.');
     } finally {
@@ -75,9 +84,35 @@ export default function MobileAdminScreen() {
     }
   }, [idToken, driveStatus]);
 
+  const loadMoreDrives = useCallback(async () => {
+    if (!idToken || !drivesNextCursor || loadingMoreDrives) return;
+    setLoadingMoreDrives(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams({
+        status: driveStatus,
+        limit: '40',
+        cursor: drivesNextCursor
+      });
+      const res = await mobileApiRequest<PlacementDrive[]>(`/drives?${params.toString()}`, {
+        token: idToken
+      });
+      setDrives((current) => {
+        const existing = new Set(current.map((drive) => drive.driveId));
+        return [...current, ...res.data.filter((drive) => !existing.has(drive.driveId))];
+      });
+      setDrivesNextCursor(res.meta.nextCursor);
+    } catch (err) {
+      setError(err instanceof MobileApiError ? err.message : 'Unable to load more drives.');
+    } finally {
+      setLoadingMoreDrives(false);
+    }
+  }, [idToken, driveStatus, drivesNextCursor, loadingMoreDrives]);
+
   const loadStudents = useCallback(async () => {
     if (!idToken) return;
     setLoadingStudents(true);
+    setStudentsNextCursor(undefined);
     setError(null);
     try {
       const params = new URLSearchParams({ role: 'STUDENT', limit: '100' });
@@ -86,6 +121,7 @@ export default function MobileAdminScreen() {
         token: idToken
       });
       setStudents(res.data);
+      setStudentsNextCursor(res.meta.nextCursor);
     } catch (err) {
       setError(err instanceof MobileApiError ? err.message : 'Unable to fetch students.');
     } finally {
@@ -93,9 +129,36 @@ export default function MobileAdminScreen() {
     }
   }, [idToken, studentSearch]);
 
+  const loadMoreStudents = useCallback(async () => {
+    if (!idToken || !studentsNextCursor || loadingMoreStudents) return;
+    setLoadingMoreStudents(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams({
+        role: 'STUDENT',
+        limit: '100',
+        cursor: studentsNextCursor
+      });
+      if (studentSearch.trim()) params.set('search', studentSearch.trim());
+      const res = await mobileApiRequest<UserProfile[]>(`/users?${params.toString()}`, {
+        token: idToken
+      });
+      setStudents((current) => {
+        const existing = new Set(current.map((student) => student.userId));
+        return [...current, ...res.data.filter((student) => !existing.has(student.userId))];
+      });
+      setStudentsNextCursor(res.meta.nextCursor);
+    } catch (err) {
+      setError(err instanceof MobileApiError ? err.message : 'Unable to load more students.');
+    } finally {
+      setLoadingMoreStudents(false);
+    }
+  }, [idToken, studentsNextCursor, loadingMoreStudents, studentSearch]);
+
   const loadAuditAndSummary = useCallback(async () => {
     if (!idToken) return;
     setLoadingAudit(true);
+    setAuditNextCursor(undefined);
     setError(null);
     try {
       const [sumRes, auditRes] = await Promise.all([
@@ -104,12 +167,34 @@ export default function MobileAdminScreen() {
       ]);
       setSummary(sumRes.data);
       setAuditEvents(auditRes.data);
+      setAuditNextCursor(auditRes.meta.nextCursor);
     } catch (err) {
       setError(err instanceof MobileApiError ? err.message : 'Unable to fetch audit log.');
     } finally {
       setLoadingAudit(false);
     }
   }, [idToken]);
+
+  const loadMoreAudit = useCallback(async () => {
+    if (!idToken || !auditNextCursor || loadingMoreAudit) return;
+    setLoadingMoreAudit(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams({ limit: '30', cursor: auditNextCursor });
+      const res = await mobileApiRequest<AuditEvent[]>(`/audit?${params.toString()}`, {
+        token: idToken
+      });
+      setAuditEvents((current) => {
+        const existing = new Set(current.map((event) => event.eventId));
+        return [...current, ...res.data.filter((event) => !existing.has(event.eventId))];
+      });
+      setAuditNextCursor(res.meta.nextCursor);
+    } catch (err) {
+      setError(err instanceof MobileApiError ? err.message : 'Unable to load more audit events.');
+    } finally {
+      setLoadingMoreAudit(false);
+    }
+  }, [idToken, auditNextCursor, loadingMoreAudit]);
 
   useEffect(() => {
     if (tab === 'DRIVES') void loadDrives();
@@ -404,6 +489,14 @@ export default function MobileAdminScreen() {
             ListEmptyComponent={
               <Text style={styles.empty}>No {driveStatus.toLowerCase()} drives found.</Text>
             }
+            ListFooterComponent={
+              <PaginationFooter
+                hasMore={Boolean(drivesNextCursor)}
+                loading={loadingMoreDrives}
+                onLoadMore={() => void loadMoreDrives()}
+                label="Load More Drives"
+              />
+            }
             renderItem={({ item }) => (
               <View style={styles.card}>
                 <View style={styles.cardRow}>
@@ -479,6 +572,14 @@ export default function MobileAdminScreen() {
               />
             }
             ListEmptyComponent={<Text style={styles.empty}>No students found.</Text>}
+            ListFooterComponent={
+              <PaginationFooter
+                hasMore={Boolean(studentsNextCursor)}
+                loading={loadingMoreStudents}
+                onLoadMore={() => void loadMoreStudents()}
+                label="Load More Students"
+              />
+            }
             renderItem={({ item }) => {
               const isBlocked = item.status === 'DISABLED';
               return (
@@ -606,6 +707,14 @@ export default function MobileAdminScreen() {
             </>
           }
           ListEmptyComponent={<Text style={styles.empty}>No audit events recorded.</Text>}
+          ListFooterComponent={
+            <PaginationFooter
+              hasMore={Boolean(auditNextCursor)}
+              loading={loadingMoreAudit}
+              onLoadMore={() => void loadMoreAudit()}
+              label="Load More Audit Events"
+            />
+          }
           renderItem={({ item }) => (
             <View style={styles.card}>
               <View style={styles.cardRow}>

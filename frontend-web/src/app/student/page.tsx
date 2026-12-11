@@ -9,7 +9,9 @@ import { useAuth } from '@/features/auth/AuthContext';
 import { RoleGuard } from '@/components/RoleGuard';
 import { DocumentUploader } from '@/features/documents/DocumentUploader';
 import { ModalDialog, useFeedback } from '@/components/ui/Feedback';
+import { CursorPagination } from '@/components/ui/CursorPagination';
 import { Button, Card, EmptyState, ErrorBanner, SkeletonCard, StatusPill } from '@/components/ui/primitives';
+import { useCursorPagination } from '@/hooks/useCursorPagination';
 import type { Application, PlacementDrive } from '@/types/api';
 
 export default function StudentDrivesPage() {
@@ -18,7 +20,7 @@ export default function StudentDrivesPage() {
   const { showFeedback } = useFeedback();
   const [companyPrefix, setCompanyPrefix] = useState('');
   const [department, setDepartment] = useState('');
-  const [cursor, setCursor] = useState<string | undefined>(undefined);
+  const pagination = useCursorPagination();
   const [applyTarget, setApplyTarget] = useState<PlacementDrive | null>(null);
   const [resumeDocId, setResumeDocId] = useState<string | undefined>(undefined);
   const [coverNote, setCoverNote] = useState('');
@@ -51,13 +53,13 @@ export default function StudentDrivesPage() {
   });
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ['drives', 'student', companyPrefix, department, cursor],
+    queryKey: ['drives', 'student', companyPrefix, department, pagination.cursor],
     enabled: Boolean(idToken),
     queryFn: async () => {
       const params = new URLSearchParams({ limit: '15' });
       if (companyPrefix.trim()) params.set('companyPrefix', companyPrefix.trim());
       if (department) params.set('department', department);
-      if (cursor) params.set('cursor', cursor);
+      if (pagination.cursor) params.set('cursor', pagination.cursor);
       return apiRequest<PlacementDrive[]>(`/drives?${params.toString()}`, { token: idToken });
     }
   });
@@ -84,7 +86,7 @@ export default function StudentDrivesPage() {
                 placeholder="Company prefix..."
                 value={companyPrefix}
                 onChange={(e) => {
-                  setCursor(undefined);
+                  pagination.reset();
                   setCompanyPrefix(e.target.value);
                 }}
                 className="rounded-xl border border-slate-300 bg-slate-50 py-2 pl-9 pr-3 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
@@ -94,7 +96,7 @@ export default function StudentDrivesPage() {
               aria-label="Filter by department"
               value={department}
               onChange={(e) => {
-                setCursor(undefined);
+                pagination.reset();
                 setDepartment(e.target.value);
               }}
               className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
@@ -125,10 +127,9 @@ export default function StudentDrivesPage() {
             description="Adjust your company prefix or department filter to see available drives."
           />
         ) : (
-          <>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {data.data.map((drive) => (
-                <Card key={drive.driveId} className="flex flex-col justify-between gap-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {data.data.map((drive) => (
+              <Card key={drive.driveId} className="flex flex-col justify-between gap-4">
                   <div>
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-3">
@@ -180,31 +181,18 @@ export default function StudentDrivesPage() {
                       <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                     </Link>
                   </div>
-                </Card>
-              ))}
-            </div>
-            <div className="flex justify-end gap-2">
-              {cursor && (
-                <button
-                  type="button"
-                  onClick={() => setCursor(undefined)}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700"
-                >
-                  First Page
-                </button>
-              )}
-              {data.meta.nextCursor && (
-                <button
-                  type="button"
-                  onClick={() => setCursor(data.meta.nextCursor)}
-                  className="rounded-lg bg-slate-900 px-4 py-1.5 text-sm font-medium text-white"
-                >
-                  Next Page
-                </button>
-              )}
-            </div>
-          </>
+              </Card>
+            ))}
+          </div>
         )}
+        <CursorPagination
+          page={pagination.page}
+          hasPrevious={pagination.hasPrevious}
+          hasNext={Boolean(data?.meta.nextCursor)}
+          isLoading={isLoading}
+          onPrevious={pagination.previous}
+          onNext={() => pagination.next(data?.meta.nextCursor)}
+        />
 
         <ModalDialog
           open={Boolean(applyTarget)}

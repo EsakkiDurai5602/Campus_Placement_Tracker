@@ -20,7 +20,9 @@ import { apiRequest, ApiClientError } from '@/lib/api/client';
 import { useAuth } from '@/features/auth/AuthContext';
 import type { PaymentOrder, PaymentStatus, SubscriptionPlan, SubscriptionRecord } from '@/types/api';
 import { ModalDialog, useFeedback } from '@/components/ui/Feedback';
+import { CursorPagination } from '@/components/ui/CursorPagination';
 import { Button, Card, EmptyState, ErrorBanner, SkeletonCard, StatusPill } from '@/components/ui/primitives';
+import { useCursorPagination } from '@/hooks/useCursorPagination';
 
 interface RazorpayCheckoutResponse {
   razorpay_order_id: string;
@@ -58,7 +60,7 @@ export function RazorpayTestPanel() {
   const [latestOrder, setLatestOrder] = useState<PaymentOrder | null>(null);
   const [outcome, setOutcome] = useState<OutcomeState | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
-  const [cursor, setCursor] = useState<string | undefined>(undefined);
+  const pagination = useCursorPagination();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -80,12 +82,12 @@ export function RazorpayTestPanel() {
   });
 
   const historyQuery = useQuery({
-    queryKey: ['payments', 'history', statusFilter, cursor],
+    queryKey: ['payments', 'history', statusFilter, pagination.cursor],
     enabled: Boolean(idToken),
     queryFn: () => {
       const params = new URLSearchParams({ limit: '10' });
       if (statusFilter !== 'ALL') params.set('status', statusFilter);
-      if (cursor) params.set('cursor', cursor);
+      if (pagination.cursor) params.set('cursor', pagination.cursor);
       return apiRequest<PaymentOrder[]>(`/payments/history?${params.toString()}`, {
         token: idToken
       });
@@ -614,7 +616,7 @@ export function RazorpayTestPanel() {
                   key={st}
                   type="button"
                   onClick={() => {
-                    setCursor(undefined);
+                    pagination.reset();
                     setStatusFilter(st);
                   }}
                   className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
@@ -637,7 +639,7 @@ export function RazorpayTestPanel() {
               description="Select a subscription plan above to try a Razorpay Test Mode checkout."
             />
           ) : (
-            <>
+            <div className="space-y-3">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-slate-200 text-slate-500">
@@ -697,20 +699,16 @@ export function RazorpayTestPanel() {
                   </tbody>
                 </table>
               </div>
-              <div className="flex justify-end gap-2">
-                {cursor && (
-                  <Button variant="secondary" onClick={() => setCursor(undefined)}>
-                    First Page
-                  </Button>
-                )}
-                {historyQuery.data.meta.nextCursor && (
-                  <Button onClick={() => setCursor(historyQuery.data.meta.nextCursor)}>
-                    Next Page
-                  </Button>
-                )}
-              </div>
-            </>
+            </div>
           )}
+          <CursorPagination
+            page={pagination.page}
+            hasPrevious={pagination.hasPrevious}
+            hasNext={Boolean(historyQuery.data?.meta.nextCursor)}
+            isLoading={historyQuery.isLoading}
+            onPrevious={pagination.previous}
+            onNext={() => pagination.next(historyQuery.data?.meta.nextCursor)}
+          />
         </Card>
       </div>
     </>

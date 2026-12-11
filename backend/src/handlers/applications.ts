@@ -32,6 +32,18 @@ import {
 import type { ChatConversation } from '../types/domain.js';
 import { parseJsonBody, withHttpErrorBoundary } from './httpUtils.js';
 
+async function mapInBatches<T, R>(
+  items: readonly T[],
+  batchSize: number,
+  mapper: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results: R[] = [];
+  for (let index = 0; index < items.length; index += batchSize) {
+    results.push(...(await Promise.all(items.slice(index, index + batchSize).map(mapper))));
+  }
+  return results;
+}
+
 export interface ApplicationsHandlerDeps {
   userRepo: Pick<UserRepository, 'getUserById'>;
   driveRepo: Pick<DriveRepository, 'getDriveById'> &
@@ -463,7 +475,8 @@ export function createApplicationsHandler(deps: ApplicationsHandlerDeps) {
         if (actor.role !== 'STUDENT' && actor.role !== 'RECRUITER') {
           throw new ForbiddenError('Chat is only available between students and recruiters.');
         }
-        if (!deps.chatRepo) {
+        const chatRepo = deps.chatRepo;
+        if (!chatRepo) {
           throw new NotFoundError('Chat service is unavailable.');
         }
 
@@ -471,15 +484,21 @@ export function createApplicationsHandler(deps: ApplicationsHandlerDeps) {
         if (actor.role === 'STUDENT') {
           const apps = await deps.applicationRepo.listApplicationsByStudent(actor.userId, { limit: 50 });
           const uniqueDriveIds = [...new Set(apps.items.map((a) => a.driveId))];
-          const drives = await Promise.all(
-            uniqueDriveIds.map(async (id) => [id, await deps.driveRepo.getDriveById(id)] as const)
+          const drives = await mapInBatches(
+            uniqueDriveIds,
+            10,
+            async (id) => [id, await deps.driveRepo.getDriveById(id)] as const
           );
           const driveMap = new Map(drives);
-
-          for (const app of apps.items) {
+          const latestMessages = await mapInBatches(
+            apps.items,
+            10,
+            (app) => chatRepo.getLatestMessage(app.applicationId)
+          );
+          apps.items.forEach((app, index) => {
             const drive = driveMap.get(app.driveId);
-            if (!drive) continue;
-            const lastMessage = await deps.chatRepo.getLatestMessage(app.applicationId);
+            if (!drive) return;
+            const lastMessage = latestMessages[index];
             conversations.push({
               applicationId: app.applicationId,
               driveId: app.driveId,
@@ -493,32 +512,45 @@ export function createApplicationsHandler(deps: ApplicationsHandlerDeps) {
               ...(lastMessage ? { lastMessage } : {}),
               updatedAt: lastMessage?.createdAt ?? app.updatedAt
             });
-          }
+          });
         } else {
           const drivesRes = deps.driveRepo.listDrivesByRecruiter
             ? await deps.driveRepo.listDrivesByRecruiter(actor.userId, { limit: 50 })
             : { items: [] };
-          for (const drive of drivesRes.items) {
-            const appsRes = await deps.applicationRepo.listApplicationsByDrive(drive.driveId, {
-              limit: 50
+          const applicationsByDrive = await mapInBatches(
+            drivesRes.items,
+            10,
+            async (drive) => ({
+              drive,
+              applications: await deps.applicationRepo.listApplicationsByDrive(drive.driveId, {
+                limit: 50
+              })
+            })
+          );
+          const applicationEntries = applicationsByDrive.flatMap(({ drive, applications }) =>
+            applications.items.map((app) => ({ app, drive }))
+          );
+          const latestMessages = await mapInBatches(
+            applicationEntries,
+            10,
+            ({ app }) => chatRepo.getLatestMessage(app.applicationId)
+          );
+          applicationEntries.forEach(({ app, drive }, index) => {
+            const lastMessage = latestMessages[index];
+            conversations.push({
+              applicationId: app.applicationId,
+              driveId: app.driveId,
+              companyName: drive.companyName,
+              roleTitle: drive.roleTitle,
+              studentId: app.studentId,
+              studentName: app.studentName,
+              studentEmail: app.studentEmail,
+              applicationStatus: app.status,
+              assignedRecruiterIds: drive.assignedRecruiterIds,
+              ...(lastMessage ? { lastMessage } : {}),
+              updatedAt: lastMessage?.createdAt ?? app.updatedAt
             });
-            for (const app of appsRes.items) {
-              const lastMessage = await deps.chatRepo.getLatestMessage(app.applicationId);
-              conversations.push({
-                applicationId: app.applicationId,
-                driveId: app.driveId,
-                companyName: drive.companyName,
-                roleTitle: drive.roleTitle,
-                studentId: app.studentId,
-                studentName: app.studentName,
-                studentEmail: app.studentEmail,
-                applicationStatus: app.status,
-                assignedRecruiterIds: drive.assignedRecruiterIds,
-                ...(lastMessage ? { lastMessage } : {}),
-                updatedAt: lastMessage?.createdAt ?? app.updatedAt
-              });
-            }
-          }
+          });
         }
 
         conversations.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -539,7 +571,8 @@ export function createApplicationsHandler(deps: ApplicationsHandlerDeps) {
         if (!drive) {
           throw new NotFoundError('Placement drive not found.');
         }
-        if (!deps.chatRepo) {
+        const chatRepo = deps.chatRepo;
+        if (!chatRepo) {
           throw new NotFoundError('Chat service is unavailable.');
         }
         const isOwningStudent = actor.role === 'STUDENT' && app.studentId === actor.userId;
@@ -550,7 +583,7 @@ export function createApplicationsHandler(deps: ApplicationsHandlerDeps) {
             'Chat is restricted to the applicant student and assigned recruiters for this drive.'
           );
         }
-        const messages = await deps.chatRepo.listMessages(applicationId);
+        const messages = await chatRepo.listMessages(applicationId);
         return jsonSuccess(messages, { requestId }, 200, origin, env.ALLOWED_WEB_ORIGINS);
       }
 
@@ -579,7 +612,8 @@ export function createApplicationsHandler(deps: ApplicationsHandlerDeps) {
             'Chat is restricted to the applicant student and assigned recruiters for this drive.'
           );
         }
-        if (!deps.chatRepo) {
+        const chatRepo = deps.chatRepo;
+        if (!chatRepo) {
           throw new NotFoundError('Chat service is unavailable.');
         }
 
@@ -587,7 +621,7 @@ export function createApplicationsHandler(deps: ApplicationsHandlerDeps) {
         const senderProfile = await deps.userRepo.getUserById(actor.userId);
         const senderName = senderProfile?.fullName ?? (actor.role === 'STUDENT' ? app.studentName : 'Recruiter');
 
-        const message = await deps.chatRepo.sendMessage({
+        const message = await chatRepo.sendMessage({
           applicationId,
           driveId: app.driveId,
           senderUserId: actor.userId,

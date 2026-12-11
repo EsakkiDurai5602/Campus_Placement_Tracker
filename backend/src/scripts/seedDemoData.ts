@@ -46,22 +46,22 @@ export interface DemoStudentSpec {
 export const DEMO_RECRUITERS: DemoRecruiterSpec[] = [
   {
     email: 'esakkidurai5600+recruiter1@gmail.com',
-    fullName: 'Priya Nair (Acme HR)',
+    fullName: 'Priya Nair',
     companyName: 'Acme Cloud Systems'
   },
   {
     email: 'esakkidurai5600+recruiter2@gmail.com',
-    fullName: 'Arjun Mehta (Vertex HR)',
+    fullName: 'Arjun Mehta',
     companyName: 'Vertex Robotics'
   },
   {
     email: 'esakkidurai5600+recruiter3@gmail.com',
-    fullName: 'Kavya Rao (Nimbus HR)',
+    fullName: 'Kavya Rao',
     companyName: 'Nimbus FinTech'
   },
   {
     email: 'esakkidurai5600+recruiter4@gmail.com',
-    fullName: 'Rohan Verma (Helios HR)',
+    fullName: 'Rohan Verma',
     companyName: 'Helios AI'
   }
 ];
@@ -168,6 +168,36 @@ const DEMO_DRIVE_TEMPLATES: DemoDriveTemplate[] = [
     locations: ['Chennai']
   }
 ];
+
+const DEMO_RECRUITER_OVERRIDES: Record<string, number> = {
+  techex: 0,
+  techix: 0
+};
+
+export function selectDemoRecruiterForDrive(
+  companyName: string,
+  recruiters: readonly UserProfile[],
+  fallbackIndex: number
+): UserProfile {
+  if (recruiters.length === 0) {
+    throw new Error('At least one demo recruiter is required to assign a drive.');
+  }
+
+  const companyKey = companyName.trim().toLowerCase();
+  const overrideIndex = DEMO_RECRUITER_OVERRIDES[companyKey];
+  if (overrideIndex !== undefined) {
+    const recruiter = recruiters[overrideIndex];
+    if (recruiter) return recruiter;
+  }
+
+  return (
+    recruiters.find(
+      (recruiter) =>
+        recruiter.companyName &&
+        companyKey.includes(recruiter.companyName.split(' ')[0]!.toLowerCase())
+    ) ?? recruiters[fallbackIndex % recruiters.length]!
+  );
+}
 
 async function findCognitoSubByEmail(
   cognito: CognitoIdentityProviderClient,
@@ -489,6 +519,7 @@ export async function seedDemoDataset(options: {
   let drivesAssigned = 0;
   let lastKey: Record<string, unknown> | undefined;
   const activeDrives: PlacementDrive[] = [];
+  const recruiterByDriveId = new Map<string, UserProfile>();
 
   do {
     const scanRes = await options.docClient.send(
@@ -508,12 +539,12 @@ export async function seedDemoDataset(options: {
       const drive = rawItem as PlacementDrive;
       activeDrives.push(drive);
 
-      const matchedRec =
-        seededRecruiters.find(
-          (r) =>
-            r.companyName &&
-            drive.companyName.toLowerCase().includes(r.companyName.split(' ')[0]!.toLowerCase())
-        ) ?? seededRecruiters[drivesAssigned % seededRecruiters.length]!;
+      const matchedRec = selectDemoRecruiterForDrive(
+        drive.companyName,
+        seededRecruiters,
+        drivesAssigned
+      );
+      recruiterByDriveId.set(drive.driveId, matchedRec);
 
       const existingIds = Array.isArray(drive.assignedRecruiterIds) ? drive.assignedRecruiterIds : [];
       const nextRecruiters = Array.from(new Set([...existingIds, matchedRec.userId]));
@@ -662,10 +693,8 @@ export async function seedDemoDataset(options: {
       appliedForStudent += 1;
 
       // Seed starter recruiter <-> student conversation for first few applications
-      if (chatMessagesCreated < 8 && drive.assignedRecruiterIds[0]) {
-        const recProfile =
-          seededRecruiters.find((r) => r.userId === drive.assignedRecruiterIds[0]) ??
-          seededRecruiters[0]!;
+      const recProfile = recruiterByDriveId.get(drive.driveId);
+      if (chatMessagesCreated < 8 && recProfile) {
         const msgId = randomUUID();
         const chatItem: ChatMessage = {
           messageId: msgId,

@@ -11,7 +11,8 @@ import {
   DEMO_RECRUITERS,
   DEMO_STUDENTS,
   DEMO_TPO_EMAIL,
-  seedDemoDataset
+  seedDemoDataset,
+  selectDemoRecruiterForDrive
 } from '../src/scripts/seedDemoData.js';
 import { resetEnvCache } from '../src/shared/env.js';
 import type { Application, ChatMessage, PlacementDrive, UserProfile } from '../src/types/domain.js';
@@ -176,6 +177,11 @@ describe('Password Auth, Chat Endpoints, and Demo Seed Metadata', () => {
       clientId,
       mockCognitoClient as never
     );
+    const passwordResetService = {
+      requestCode: vi.fn(async () => ({ sent: true })),
+      verifyCode: vi.fn(async () => ({ resetToken: 'verified-reset-token-12345678901234567890' })),
+      resetPassword: vi.fn(async () => ({ reset: true }))
+    };
 
     const authHandler = createAuthHandler({
       cognitoAuthService: cognitoService,
@@ -202,6 +208,7 @@ describe('Password Auth, Chat Endpoints, and Demo Seed Metadata', () => {
         getUserByEmail: vi.fn(async () => null)
       },
       auditRepo: { recordEvent: vi.fn(async () => undefined) },
+      passwordResetService,
       jwtVerifier: createCognitoJwtVerifier({
         region,
         userPoolId,
@@ -249,16 +256,38 @@ describe('Password Auth, Chat Endpoints, and Demo Seed Metadata', () => {
     );
     expect(forgotRes.statusCode).toBe(200);
 
-    const resetRes = await authHandler(
+    const verifyResetRes = await authHandler(
+      makeEvent('POST', '/api/v1/auth/password/verify-otp', {
+        body: { email: 'esakkidurai5600+student1@gmail.com', otp: '123456' }
+      })
+    );
+    expect(verifyResetRes.statusCode).toBe(200);
+    const weakResetRes = await authHandler(
       makeEvent('POST', '/api/v1/auth/password/reset', {
         body: {
           email: 'esakkidurai5600+student1@gmail.com',
-          otp: '123456',
+          resetToken: 'verified-reset-token-12345678901234567890',
           newPassword: 'UpdatedPass123'
         }
       })
     );
+    expect(weakResetRes.statusCode).toBe(400);
+    expect(passwordResetService.resetPassword).not.toHaveBeenCalled();
+    const resetRes = await authHandler(
+      makeEvent('POST', '/api/v1/auth/password/reset', {
+        body: {
+          email: 'esakkidurai5600+student1@gmail.com',
+          resetToken: 'verified-reset-token-12345678901234567890',
+          newPassword: 'UpdatedPass123!'
+        }
+      })
+    );
     expect(resetRes.statusCode).toBe(200);
+    expect(passwordResetService.resetPassword).toHaveBeenCalledWith({
+      email: 'esakkidurai5600+student1@gmail.com',
+      resetToken: 'verified-reset-token-12345678901234567890',
+      newPassword: 'UpdatedPass123!'
+    });
 
     // 4. Authenticated set password requires Bearer token
     const unauthSet = await authHandler(
@@ -514,6 +543,25 @@ describe('Password Auth, Chat Endpoints, and Demo Seed Metadata', () => {
     expect(DEMO_STUDENTS[9]?.email).toBe('esakkidurai5600+student10@gmail.com');
     expect(DEMO_RECRUITERS).toHaveLength(4);
     expect(DEMO_RECRUITERS[0]?.email).toBe('esakkidurai5600+recruiter1@gmail.com');
+    expect(DEMO_RECRUITERS[0]?.fullName).toBe('Priya Nair');
+    expect(DEMO_RECRUITERS[1]?.fullName).toBe('Arjun Mehta');
+  });
+
+  it('assigns Techex/Techix drives to Priya for application chats', () => {
+    const recruiters = DEMO_RECRUITERS.map((recruiter, index) => ({
+      userId: `rec-${index + 1}`,
+      email: recruiter.email,
+      fullName: recruiter.fullName,
+      role: 'RECRUITER' as const,
+      status: 'ACTIVE' as const,
+      companyName: recruiter.companyName,
+      createdAt: '2026-12-11T00:00:00.000Z',
+      updatedAt: '2026-12-11T00:00:00.000Z'
+    }));
+
+    expect(selectDemoRecruiterForDrive('Techex', recruiters, 1)).toBe(recruiters[0]);
+    expect(selectDemoRecruiterForDrive('Techix', recruiters, 2)).toBe(recruiters[0]);
+    expect(selectDemoRecruiterForDrive('Vertex Robotics', recruiters, 0)).toBe(recruiters[1]);
   });
 
   it('creates the configured TPO on a fresh pool instead of using a placeholder user ID', async () => {

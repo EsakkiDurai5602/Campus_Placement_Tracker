@@ -5,12 +5,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest, ApiClientError } from '@/lib/api/client';
 import { useAuth } from '@/features/auth/AuthContext';
 import { RoleGuard } from '@/components/RoleGuard';
+import { CursorPagination } from '@/components/ui/CursorPagination';
 import { Button, Card, ErrorBanner, SkeletonCard } from '@/components/ui/primitives';
+import { useCursorPagination } from '@/hooks/useCursorPagination';
 import type { AuditEvent } from '@/types/api';
 
 export default function TpoAuditPage() {
   const { idToken } = useAuth();
   const queryClient = useQueryClient();
+  const pagination = useCursorPagination();
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
   const [role, setRole] = useState<'RECRUITER' | 'TPO'>('RECRUITER');
@@ -18,9 +21,13 @@ export default function TpoAuditPage() {
   const [error, setError] = useState<string | null>(null);
 
   const auditQuery = useQuery({
-    queryKey: ['audit'],
+    queryKey: ['audit', pagination.cursor],
     enabled: Boolean(idToken),
-    queryFn: () => apiRequest<AuditEvent[]>('/audit?limit=30', { token: idToken })
+    queryFn: () => {
+      const params = new URLSearchParams({ limit: '30' });
+      if (pagination.cursor) params.set('cursor', pagination.cursor);
+      return apiRequest<AuditEvent[]>(`/audit?${params.toString()}`, { token: idToken });
+    }
   });
 
   const provisionMutation = useMutation({
@@ -39,6 +46,7 @@ export default function TpoAuditPage() {
       setEmail('');
       setFullName('');
       setCompanyName('');
+      pagination.reset();
       void queryClient.invalidateQueries({ queryKey: ['audit'] });
     },
     onError: (err) => setError(err instanceof ApiClientError ? err.message : 'Provisioning failed.')
@@ -128,6 +136,14 @@ export default function TpoAuditPage() {
             </div>
           )}
         </Card>
+        <CursorPagination
+          page={pagination.page}
+          hasPrevious={pagination.hasPrevious}
+          hasNext={Boolean(auditQuery.data?.meta.nextCursor)}
+          isLoading={auditQuery.isLoading}
+          onPrevious={pagination.previous}
+          onNext={() => pagination.next(auditQuery.data?.meta.nextCursor)}
+        />
       </div>
     </RoleGuard>
   );

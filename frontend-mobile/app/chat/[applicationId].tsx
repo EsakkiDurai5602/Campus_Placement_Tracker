@@ -130,7 +130,7 @@ export default function MobileApplicationChatScreen() {
               return (
                 <View style={[styles.bubbleWrap, mine ? styles.bubbleRight : styles.bubbleLeft]}>
                   <Text style={styles.senderMeta}>
-                    {mine ? 'You' : `${item.senderName} (${item.senderRole})`} •{' '}
+                    {mine ? 'You' : item.senderName} •{' '}
                     {new Date(item.createdAt).toLocaleTimeString([], {
                       hour: '2-digit',
                       minute: '2-digit'

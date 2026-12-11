@@ -10,6 +10,10 @@ const passwordSchema = z
   .regex(/[a-z]/, 'Password must include a lowercase letter.')
   .regex(/[A-Z]/, 'Password must include an uppercase letter.')
   .regex(/\d/, 'Password must include a number.');
+const resetPasswordValueSchema = passwordSchema.regex(
+  /[^A-Za-z0-9\s]/,
+  'Password must include a special character.'
+);
 
 export const signupSchema = z
   .object({
@@ -65,8 +69,15 @@ export const forgotPasswordSchema = z
 export const resetPasswordSchema = z
   .object({
     email: emailSchema,
-    otp: z.string().trim().regex(/^\d{6,8}$/, 'OTP must be 6 to 8 digits.'),
-    newPassword: passwordSchema
+    resetToken: z.string().min(32).max(128),
+    newPassword: resetPasswordValueSchema
+  })
+  .strict();
+
+export const verifyResetOtpSchema = z
+  .object({
+    email: emailSchema,
+    otp: z.string().trim().regex(/^\d{6,8}$/, 'OTP must be 6 to 8 digits.')
   })
   .strict();
 

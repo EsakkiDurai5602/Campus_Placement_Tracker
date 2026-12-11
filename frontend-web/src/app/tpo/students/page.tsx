@@ -6,6 +6,7 @@ import { Ban, CheckCircle2, Search, ShieldAlert, Users } from 'lucide-react';
 import { apiRequest, ApiClientError } from '@/lib/api/client';
 import { useAuth } from '@/features/auth/AuthContext';
 import { RoleGuard } from '@/components/RoleGuard';
+import { CursorPagination } from '@/components/ui/CursorPagination';
 import {
   Button,
   Card,
@@ -15,11 +16,13 @@ import {
   SkeletonCard,
   StatusPill
 } from '@/components/ui/primitives';
+import { useCursorPagination } from '@/hooks/useCursorPagination';
 import type { Role, UserProfile } from '@/types/api';
 
 export default function TpoStudentsMonitorPage() {
   const { idToken } = useAuth();
   const queryClient = useQueryClient();
+  const pagination = useCursorPagination();
   const [roleFilter, setRoleFilter] = useState<Role>('STUDENT');
   const [search, setSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -30,11 +33,12 @@ export default function TpoStudentsMonitorPage() {
   } | null>(null);
 
   const usersQuery = useQuery({
-    queryKey: ['admin-users', roleFilter, search],
+    queryKey: ['admin-users', roleFilter, search, pagination.cursor],
     enabled: Boolean(idToken),
     queryFn: () => {
       const params = new URLSearchParams({ role: roleFilter, limit: '100' });
       if (search.trim()) params.set('search', search.trim());
+      if (pagination.cursor) params.set('cursor', pagination.cursor);
       return apiRequest<UserProfile[]>(`/users?${params.toString()}`, { token: idToken });
     }
   });
@@ -80,13 +84,19 @@ export default function TpoStudentsMonitorPage() {
               <input
                 placeholder="Search name, email, dept..."
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  pagination.reset();
+                  setSearch(e.target.value);
+                }}
                 className="rounded-xl border border-slate-300 bg-slate-50 py-2 pl-9 pr-3 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
               />
             </div>
             <select
               value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value as Role)}
+              onChange={(e) => {
+                pagination.reset();
+                setRoleFilter(e.target.value as Role);
+              }}
               className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
             >
               <option value="STUDENT">Students</option>
@@ -195,6 +205,14 @@ export default function TpoStudentsMonitorPage() {
             </div>
           </Card>
         )}
+        <CursorPagination
+          page={pagination.page}
+          hasPrevious={pagination.hasPrevious}
+          hasNext={Boolean(usersQuery.data?.meta.nextCursor)}
+          isLoading={usersQuery.isLoading}
+          onPrevious={pagination.previous}
+          onNext={() => pagination.next(usersQuery.data?.meta.nextCursor)}
+        />
 
         <ConfirmDialog
           open={Boolean(pendingToggle)}

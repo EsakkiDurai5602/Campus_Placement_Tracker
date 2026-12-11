@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "a7f1b900-0001-4000-8000-000000000001",
     "name": "PlaceTrack API Collection (v1 - Live AWS)",
-    "description": "Complete Postman Collection v2.1 covering all 43 live AWS API Gateway routes for PlaceTrack (Campus Placement Tracker SaaS - ap-southeast-2). Public baseUrl, role-chained variables, and positive + negative RBAC/XSS/security assertions.",
+    "description": "Complete Postman Collection v2.1 covering all 44 AWS API Gateway routes for PlaceTrack (Campus Placement Tracker SaaS - ap-southeast-2). Public baseUrl, role-chained variables, and positive + negative RBAC/XSS/security assertions.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -13,6 +13,7 @@
     { "key": "loginSession", "value": "" },
     { "key": "otp", "value": "" },
     { "key": "loginPassword", "value": "" },
+    { "key": "resetToken", "value": "" },
     { "key": "refreshToken", "value": "" },
     { "key": "studentToken", "value": "" },
     { "key": "recruiterToken", "value": "" },
@@ -297,13 +298,37 @@
           }
         },
         {
-          "name": "Reset Password With OTP (POST /auth/password/reset)",
+          "name": "Verify Password Reset OTP (POST /auth/password/verify-otp)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Reset OTP verified (200)', function () { pm.response.to.have.status(200); });",
+                  "if (pm.response.code === 200) { pm.collectionVariables.set('resetToken', pm.response.json().data.resetToken); }"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"{{studentEmail}}\",\n  \"otp\": \"{{otp}}\",\n  \"newPassword\": \"{{loginPassword}}\"\n}"
+              "raw": "{\n  \"email\": \"{{studentEmail}}\",\n  \"otp\": \"{{otp}}\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/password/verify-otp"
+          }
+        },
+        {
+          "name": "Reset Password With Verified OTP (POST /auth/password/reset)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{studentEmail}}\",\n  \"resetToken\": \"{{resetToken}}\",\n  \"newPassword\": \"{{loginPassword}}\"\n}"
             },
             "url": "{{baseUrl}}/auth/password/reset"
           }

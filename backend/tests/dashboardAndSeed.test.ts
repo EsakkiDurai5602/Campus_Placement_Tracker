@@ -51,7 +51,7 @@ describe('Dashboard Analytics & 1,000+ Record Seed Generator', () => {
     expect(docClient.send).not.toHaveBeenCalled();
   });
 
-  it('batches writes during seed and cleans only isSynthetic records', async () => {
+  it('cleans marked synthetic data and orphan applications tied to removed synthetic drives', async () => {
     const docClient = {
       send: vi
         .fn()
@@ -67,41 +67,89 @@ describe('Dashboard Analytics & 1,000+ Record Seed Generator', () => {
     expect(res.totalItemsWritten).toBeGreaterThan(50);
     expect(docClient.send).toHaveBeenCalled();
 
-    const syntheticPages = [
+    const tableItems = [
       {
-        Items: [{ PK: 'DRIVE#syn-1', SK: 'META', isSynthetic: true }],
-        LastEvaluatedKey: { PK: 'DRIVE#syn-1', SK: 'META' }
+        PK: 'DRIVE#syn-1',
+        SK: 'META',
+        driveId: 'syn-1',
+        entityRecordType: 'PLACEMENT_DRIVE',
+        isSynthetic: true,
+        status: 'PUBLISHED',
+        createdAt: '2026-12-10T00:00:00.000Z'
       },
-      { Items: [{ PK: 'USER#syn-1', SK: 'PROFILE', isSynthetic: true }] }
+      { PK: 'USER#syn-1', SK: 'PROFILE', entityRecordType: 'USER_PROFILE', isSynthetic: true },
+      {
+        PK: 'DRIVE#real-1',
+        SK: 'META',
+        driveId: 'real-1',
+        entityRecordType: 'PLACEMENT_DRIVE',
+        isSynthetic: false,
+        status: 'PUBLISHED',
+        createdAt: '2026-12-10T00:00:00.000Z'
+      },
+      {
+        PK: 'APPLICATION#app-1',
+        SK: 'META',
+        applicationId: 'app-1',
+        driveId: 'real-1',
+        entityRecordType: 'APPLICATION',
+        isSynthetic: false,
+        status: 'APPLIED',
+        createdAt: '2026-12-10T00:01:00.000Z'
+      },
+      {
+        PK: 'APPLICATION#orphan-app',
+        SK: 'META',
+        applicationId: 'orphan-app',
+        driveId: 'syn-drv-0001',
+        entityRecordType: 'APPLICATION',
+        isSynthetic: false,
+        status: 'APPLIED',
+        createdAt: '2026-12-10T00:02:00.000Z'
+      },
+      {
+        PK: 'DRIVE#syn-drv-0001',
+        SK: 'APPLICATION#orphan-app',
+        applicationId: 'orphan-app',
+        entityRecordType: 'DRIVE_APPLICATION_INDEX',
+        isSynthetic: false
+      },
+      {
+        PK: 'USER#stu-1',
+        SK: 'APPLICATION#2026-12-10T00:02:00.000Z#orphan-app',
+        applicationId: 'orphan-app',
+        entityRecordType: 'STUDENT_APPLICATION_INDEX',
+        isSynthetic: false
+      },
+      {
+        PK: 'LOCK#DRIVE#syn-drv-0001#STUDENT#stu-1',
+        SK: 'APPLICATION',
+        applicationId: 'orphan-app',
+        entityRecordType: 'APPLICATION_LOCK',
+        isSynthetic: false
+      },
+      {
+        PK: 'USER#stu-1',
+        SK: 'NOTIFICATION#2026-12-10T00:03:00.000Z#notif-1',
+        entityId: 'orphan-app',
+        entityRecordType: 'NOTIFICATION',
+        isSynthetic: false
+      }
     ];
-    let syntheticPage = 0;
+    let tableScanPage = 0;
     let batchWriteCalls = 0;
     const cleanupClient = {
       send: vi.fn(
         async (command: ScanCommand | BatchWriteCommand | PutCommand) => {
           if (command instanceof ScanCommand) {
-            if (String(command.input.FilterExpression).includes('isSynthetic')) {
-              return syntheticPages[syntheticPage++] ?? { Items: [] };
-            }
-            if (String(command.input.FilterExpression).includes('STATS#DAILY')) {
+            if (command.input.ExpressionAttributeValues?.[':pk'] === 'STATS#DAILY') {
               return { Items: [{ PK: 'STATS#DAILY', SK: '2026-11-10' }] };
             }
-            return {
-              Items: [
-                {
-                  entityRecordType: 'PLACEMENT_DRIVE',
-                  isSynthetic: false,
-                  status: 'PUBLISHED',
-                  createdAt: '2026-12-10T00:00:00.000Z'
-                },
-                {
-                  entityRecordType: 'APPLICATION',
-                  isSynthetic: false,
-                  status: 'APPLIED',
-                  createdAt: '2026-12-10T00:01:00.000Z'
-                }
-              ]
-            };
+            const start = tableScanPage++ % 2 === 0 ? 0 : 5;
+            const pageItems = tableItems.slice(start, start + 5);
+            return start === 0
+              ? { Items: pageItems, LastEvaluatedKey: { PK: 'SCAN', SK: 'PAGE#1' } }
+              : { Items: pageItems };
           }
           if (command instanceof BatchWriteCommand) {
             batchWriteCalls += 1;
@@ -126,12 +174,14 @@ describe('Dashboard Analytics & 1,000+ Record Seed Generator', () => {
       environment: 'dev',
       confirm: true
     });
-    expect(cleaned).toEqual({ deletedCount: 2, dailyMetricsRebuilt: 1 });
-    expect(syntheticPage).toBe(2);
+    expect(cleaned).toEqual({ deletedCount: 7, dailyMetricsRebuilt: 1 });
+    expect(tableScanPage).toBe(4);
     expect(batchWriteCalls).toBe(4);
     const commands = cleanupClient.send.mock.calls.map(([command]) => command);
     const scans = commands.filter((command): command is ScanCommand => command instanceof ScanCommand);
-    expect(scans.filter((command) => command.input.FilterExpression === 'isSynthetic = :true')).toHaveLength(2);
+    expect(
+      scans.filter((command) => command.input.ExpressionAttributeValues?.[':pk'] === 'STATS#DAILY')
+    ).toHaveLength(1);
 
     const summaryWrite = commands.find((command): command is PutCommand => command instanceof PutCommand);
     expect(summaryWrite?.input.Item).toMatchObject({
@@ -139,6 +189,20 @@ describe('Dashboard Analytics & 1,000+ Record Seed Generator', () => {
       totalDrives: 1,
       publishedDrives: 1,
       APPLIED: 1
+    });
+    const deleteKeys = commands
+      .filter((command) => command instanceof BatchWriteCommand)
+      .flatMap((command) => command.input.RequestItems?.['placetrack-dev-data'] ?? [])
+      .filter((request) => request.DeleteRequest)
+      .map((request) => request.DeleteRequest?.Key);
+    expect(deleteKeys).toContainEqual({ PK: 'APPLICATION#orphan-app', SK: 'META' });
+    expect(deleteKeys).toContainEqual({
+      PK: 'LOCK#DRIVE#syn-drv-0001#STUDENT#stu-1',
+      SK: 'APPLICATION'
+    });
+    expect(deleteKeys).toContainEqual({
+      PK: 'USER#stu-1',
+      SK: 'NOTIFICATION#2026-12-10T00:03:00.000Z#notif-1'
     });
     expect(
       cleanupClient.send.mock.calls

@@ -11,7 +11,7 @@ import {
   loginEmailSchema,
   loginPasswordSchema,
   otpFormSchema,
-  passwordValueSchema
+  passwordResetFormSchema
 } from '@/lib/validation/forms';
 import { getDashboardPathForRole, useAuth } from '@/features/auth/AuthContext';
 import { Button, Card, ErrorBanner } from '@/components/ui/primitives';
@@ -27,10 +27,14 @@ export default function LoginPage() {
   const [method, setMethod] = useState<LoginMethod>('PASSWORD');
   const [step, setStep] = useState<'EMAIL' | 'OTP'>('EMAIL');
   const [showPwd, setShowPwd] = useState(false);
-  const [forgotMode, setForgotMode] = useState<'NONE' | 'REQUEST' | 'CONFIRM'>('NONE');
+  const [forgotMode, setForgotMode] = useState<'NONE' | 'REQUEST' | 'VERIFY_OTP' | 'SET_PASSWORD'>(
+    'NONE'
+  );
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotOtp, setForgotOtp] = useState('');
+  const [forgotResetToken, setForgotResetToken] = useState('');
   const [forgotNewPwd, setForgotNewPwd] = useState('');
+  const [forgotConfirmPwd, setForgotConfirmPwd] = useState('');
 
   const [email, setEmail] = useState('');
   const [session, setSession] = useState('');
@@ -117,6 +121,14 @@ export default function LoginPage() {
     }
   });
 
+  const closeForgotFlow = () => {
+    setForgotMode('NONE');
+    setForgotOtp('');
+    setForgotResetToken('');
+    setForgotNewPwd('');
+    setForgotConfirmPwd('');
+  };
+
   const handleRequestReset = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -126,10 +138,34 @@ export default function LoginPage() {
         method: 'POST',
         body: { email: forgotEmail.trim() }
       });
-      setForgotMode('CONFIRM');
-      showFeedback({ type: 'info', message: `Reset OTP sent to ${forgotEmail.trim()}.` });
+      setForgotMode('VERIFY_OTP');
+      showFeedback({
+        type: 'info',
+        message: `If an account exists for ${forgotEmail.trim()}, a reset code is on its way.`
+      });
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Unable to start password reset.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVerifyResetOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      const response = await apiRequest<{ resetToken: string }>('/auth/password/verify-otp', {
+        method: 'POST',
+        body: {
+          email: forgotEmail.trim(),
+          otp: forgotOtp.trim()
+        }
+      });
+      setForgotResetToken(response.data.resetToken);
+      setForgotMode('SET_PASSWORD');
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Invalid or expired reset OTP.');
     } finally {
       setBusy(false);
     }
@@ -138,9 +174,12 @@ export default function LoginPage() {
   const handleConfirmReset = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const parsedPwd = passwordValueSchema.safeParse(forgotNewPwd);
-    if (!parsedPwd.success) {
-      setError(parsedPwd.error.issues[0]?.message ?? 'Invalid password format.');
+    const parsedPasswords = passwordResetFormSchema.safeParse({
+      newPassword: forgotNewPwd,
+      confirmPassword: forgotConfirmPwd
+    });
+    if (!parsedPasswords.success) {
+      setError(parsedPasswords.error.issues[0]?.message ?? 'Invalid password.');
       return;
     }
     setBusy(true);
@@ -149,13 +188,15 @@ export default function LoginPage() {
         method: 'POST',
         body: {
           email: forgotEmail.trim(),
-          otp: forgotOtp.trim(),
-          newPassword: forgotNewPwd
+          resetToken: forgotResetToken,
+          newPassword: parsedPasswords.data.newPassword
         }
       });
       setForgotMode('NONE');
       setForgotOtp('');
       setForgotNewPwd('');
+      setForgotConfirmPwd('');
+      setForgotResetToken('');
       passwordForm.setValue('email', forgotEmail.trim());
       showFeedback({ type: 'success', message: 'Password updated! Sign in with your new password.' });
     } catch (err) {
@@ -241,7 +282,7 @@ export default function LoginPage() {
                 />
               </div>
               <div className="flex gap-2">
-                <Button type="button" variant="secondary" onClick={() => setForgotMode('NONE')}>
+                <Button type="button" variant="secondary" onClick={closeForgotFlow}>
                   Back
                 </Button>
                 <Button type="submit" className="flex-1" disabled={busy}>
@@ -249,8 +290,11 @@ export default function LoginPage() {
                 </Button>
               </div>
             </form>
-          ) : (
-            <form onSubmit={(e) => void handleConfirmReset(e)} className="mt-5 space-y-4">
+          ) : forgotMode === 'VERIFY_OTP' ? (
+            <form onSubmit={(e) => void handleVerifyResetOtp(e)} className="mt-5 space-y-4">
+              <p className="text-xs text-slate-600">
+                Enter the reset code sent to <strong>{forgotEmail.trim()}</strong> to continue.
+              </p>
               <div>
                 <label htmlFor="fp-otp" className="block text-sm font-medium text-slate-700">
                   Reset OTP
@@ -263,9 +307,24 @@ export default function LoginPage() {
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
+              <div className="flex gap-2">
+                <Button type="button" variant="secondary" onClick={() => setForgotMode('REQUEST')}>
+                  Back
+                </Button>
+                <Button type="submit" className="flex-1" disabled={busy}>
+                  {busy ? 'Verifying...' : 'Verify OTP'}
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={(e) => void handleConfirmReset(e)} className="mt-5 space-y-4">
+              <p className="text-xs text-slate-600">
+                Choose a strong password with uppercase and lowercase letters, a number, and a
+                special character.
+              </p>
               <div>
                 <label htmlFor="fp-new" className="block text-sm font-medium text-slate-700">
-                  New Password (8+ chars, upper, lower, number)
+                  New password
                 </label>
                 <input
                   id="fp-new"
@@ -276,8 +335,21 @@ export default function LoginPage() {
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
+              <div>
+                <label htmlFor="fp-confirm" className="block text-sm font-medium text-slate-700">
+                  Confirm new password
+                </label>
+                <input
+                  id="fp-confirm"
+                  type="password"
+                  required
+                  value={forgotConfirmPwd}
+                  onChange={(e) => setForgotConfirmPwd(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
               <div className="flex gap-2">
-                <Button type="button" variant="secondary" onClick={() => setForgotMode('NONE')}>
+                <Button type="button" variant="secondary" onClick={closeForgotFlow}>
                   Cancel
                 </Button>
                 <Button type="submit" className="flex-1" disabled={busy}>

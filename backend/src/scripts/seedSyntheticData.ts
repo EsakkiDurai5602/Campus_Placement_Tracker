@@ -209,18 +209,22 @@ function getMetricDate(item: Record<string, unknown>): string {
 
 async function calculateDashboardMetrics(
   docClient: DynamoDBDocumentClient,
-  tableName: string
+  tableName: string,
+  excludedApplicationIds: ReadonlySet<string> = new Set()
 ): Promise<{ summary: Record<string, unknown>; dailyItems: Record<string, unknown>[] }> {
   const records = await scanAll(docClient, {
     TableName: tableName,
-    ProjectionExpression: 'entityRecordType, isSynthetic, #status, createdAt',
+    ProjectionExpression: 'entityRecordType, isSynthetic, applicationId, #status, createdAt',
     ExpressionAttributeNames: { '#status': 'status' }
   });
   const drives = records.filter(
     (item) => item.entityRecordType === 'PLACEMENT_DRIVE' && item.isSynthetic !== true
   );
   const applications = records.filter(
-    (item) => item.entityRecordType === 'APPLICATION' && item.isSynthetic !== true
+    (item) =>
+      item.entityRecordType === 'APPLICATION' &&
+      item.isSynthetic !== true &&
+      (typeof item.applicationId !== 'string' || !excludedApplicationIds.has(item.applicationId))
   );
   const statusCounts: Record<string, number> = Object.fromEntries(
     ALL_STATUSES.map((status) => [status, 0])
@@ -393,7 +397,7 @@ export async function seedSyntheticData(options: {
 }
 
 /**
- * Controlled maintenance cleanup restricted strictly to `isSynthetic === true` items.
+ * Deletes flagged synthetic data and orphan application records left by removed synthetic drives.
  */
 export async function cleanupSyntheticData(options: {
   docClient: DynamoDBDocumentClient;
@@ -408,26 +412,68 @@ export async function cleanupSyntheticData(options: {
     throw new BadRequestError('Explicit confirmation is required before cleanup.');
   }
 
-  const targets = await scanAll(options.docClient, {
+  const allItems = await scanAll(options.docClient, {
     TableName: options.tableName,
-    FilterExpression: 'isSynthetic = :true',
-    ExpressionAttributeValues: { ':true': true },
-    ProjectionExpression: 'PK, SK, isSynthetic'
+    ProjectionExpression:
+      'PK, SK, entityRecordType, isSynthetic, driveId, studentId, applicationId, entityId'
   });
 
-  const syntheticItems = targets.filter((item) => item.isSynthetic === true);
+  const retainedDriveIds = new Set(
+    allItems
+      .filter(
+        (item) =>
+          item.entityRecordType === 'PLACEMENT_DRIVE' &&
+          item.isSynthetic !== true &&
+          typeof item.driveId === 'string'
+      )
+      .map((item) => item.driveId as string)
+  );
+  const orphanApplicationIds = new Set(
+    allItems
+      .filter(
+        (item) =>
+          item.entityRecordType === 'APPLICATION' &&
+          item.isSynthetic !== true &&
+          typeof item.applicationId === 'string' &&
+          typeof item.driveId === 'string' &&
+          item.driveId.startsWith('syn-drv-') &&
+          !retainedDriveIds.has(item.driveId)
+      )
+      .map((item) => item.applicationId as string)
+  );
+  const syntheticItems = allItems.filter((item) => item.isSynthetic === true);
+  const orphanDependentItems = allItems.filter(
+    (item) =>
+      (typeof item.applicationId === 'string' &&
+        orphanApplicationIds.has(item.applicationId) &&
+        [
+          'APPLICATION',
+          'APPLICATION_LOCK',
+          'DRIVE_APPLICATION_INDEX',
+          'STUDENT_APPLICATION_INDEX'
+        ].includes(String(item.entityRecordType))) ||
+      (item.entityRecordType === 'NOTIFICATION' &&
+        typeof item.entityId === 'string' &&
+        orphanApplicationIds.has(item.entityId))
+  );
+  const itemsToDelete = new Map<string, Record<string, unknown>>();
+  for (const item of [...syntheticItems, ...orphanDependentItems]) {
+    itemsToDelete.set(`${String(item.PK)}#${String(item.SK)}`, item);
+  }
+  const deleteRequests = [...itemsToDelete.values()].map((item) => ({
+    DeleteRequest: {
+      Key: { PK: String(item.PK), SK: String(item.SK) }
+    }
+  }));
   const dashboardMetrics = await calculateDashboardMetrics(
     options.docClient,
-    options.tableName
+    options.tableName,
+    orphanApplicationIds
   );
   await batchWriteAll(
     options.docClient,
     options.tableName,
-    syntheticItems.map((item) => ({
-      DeleteRequest: {
-        Key: { PK: String(item.PK), SK: String(item.SK) }
-      }
-    }))
+    deleteRequests
   );
 
   await persistDashboardMetrics(
@@ -437,7 +483,7 @@ export async function cleanupSyntheticData(options: {
   );
 
   return {
-    deletedCount: syntheticItems.length,
+    deletedCount: deleteRequests.length,
     dailyMetricsRebuilt: dashboardMetrics.dailyItems.length
   };
 }

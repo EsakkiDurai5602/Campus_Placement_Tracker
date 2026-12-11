@@ -8,6 +8,21 @@ export const passwordValueSchema = z
   .regex(/[A-Z]/, 'Include at least one uppercase letter.')
   .regex(/\d/, 'Include at least one number.');
 
+export const resetPasswordValueSchema = passwordValueSchema.regex(
+  /[^A-Za-z0-9\s]/,
+  'Include at least one special character.'
+);
+
+export const passwordResetFormSchema = z
+  .object({
+    newPassword: resetPasswordValueSchema,
+    confirmPassword: z.string()
+  })
+  .refine((values) => values.newPassword === values.confirmPassword, {
+    message: 'Passwords do not match.',
+    path: ['confirmPassword']
+  });
+
 export const signupFormSchema = z.object({
   email: z.string().trim().email('Enter a valid email address.'),
   fullName: z.string().trim().min(2, 'Full name is required.').max(120),

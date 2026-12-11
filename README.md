@@ -13,7 +13,7 @@ It supports three independently authenticated and server-enforced roles:
 
 | Feature | Code & Unit Tests | Live AWS / Device Verification |
 | :--- | :--- | :--- |
-| Cognito Password Login & Email OTP Signup/Login | **Implemented** (`backend`, `frontend-web`, `frontend-mobile`; password reset on web) | **Rebuild required**; password auth flow enabled in SAM template |
+| Cognito Password Login & Email OTP Signup/Login | **Implemented** (`backend`, `frontend-web`, `frontend-mobile`; staged OTP-first password reset on web and mobile) | **Rebuild required**; password auth and SES reset flow enabled in SAM template |
 | Applicant ↔ Assigned Recruiter Chat | **Implemented** (REST endpoints, WebSocket refresh, web/mobile screens, RBAC tests) | **Rebuild required**; not deployed to AWS by this change |
 | Demo Seed Accounts, Drives, Applications & Starter Chats | **Implemented** (`npm run seed:demo`; 10 students, 4 recruiters, existing TPO preserved) | **Run seed after AWS deploy**; see [AWS deployment guide](docs/DEPLOYMENT_AWS.md) |
 | Server-side RBAC & State Machines (`TPO`/`STUDENT`/`RECRUITER`) | **Implemented** (`rbac.ts`, `stateMachine.ts`) | **Deployed** (`placetrack-dev` Lambdas + HTTP API; Postman E2E pending staff tokens) |
@@ -81,7 +81,7 @@ sam build --template-file infra/sam_template_prod.json --cached
 | `NEXT_PUBLIC_API_BASE_URL` / `EXPO_PUBLIC_API_BASE_URL` | **Public** | Amplify / EAS env vars |
 | `NEXT_PUBLIC_WS_BASE_URL` / `EXPO_PUBLIC_WS_BASE_URL` | **Public** | Amplify / EAS env vars |
 | `NEXT_PUBLIC_COGNITO_USER_POOL_ID`, `NEXT_PUBLIC_COGNITO_CLIENT_ID`, `AWS_REGION` | **Public** | Amplify / EAS env vars |
-| `CURSOR_SIGNING_SALT` | **Secret** | CloudFormation `NoEcho` parameter |
+| `CURSOR_SIGNING_SALT` | **Secret** | CloudFormation `NoEcho` parameter (also protects password-reset challenge digests) |
 | `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | **Secret** | AWS Secrets Manager (`PaymentSecretArn`) |
 | AWS IAM Deployment Credentials | **Secret** | Local `~/.aws/credentials` or IAM Identity Center (NEVER `.env` or Git) |
 

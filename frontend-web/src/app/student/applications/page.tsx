@@ -16,6 +16,7 @@ import { apiRequest, ApiClientError } from '@/lib/api/client';
 import { useAuth } from '@/features/auth/AuthContext';
 import { RoleGuard } from '@/components/RoleGuard';
 import { ModalDialog, useFeedback } from '@/components/ui/Feedback';
+import { CursorPagination } from '@/components/ui/CursorPagination';
 import {
   Button,
   Card,
@@ -25,7 +26,8 @@ import {
   SkeletonCard,
   StatusPill
 } from '@/components/ui/primitives';
-import type { Application, InterviewRound, OfferRecord, PlacementDrive } from '@/types/api';
+import { useCursorPagination } from '@/hooks/useCursorPagination';
+import type { Application, InterviewRound, OfferRecord } from '@/types/api';
 
 function ApplicationDetailsPanel({
   application,
@@ -113,25 +115,20 @@ export default function StudentApplicationsPage() {
   const { idToken } = useAuth();
   const queryClient = useQueryClient();
   const { showFeedback } = useFeedback();
+  const pagination = useCursorPagination();
   const [withdrawTarget, setWithdrawTarget] = useState<string | null>(null);
   const [detailsTarget, setDetailsTarget] = useState<Application | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['applications', 'mine'],
+    queryKey: ['applications', 'mine', pagination.cursor],
     enabled: Boolean(idToken),
-    queryFn: () => apiRequest<Application[]>('/users/me/applications?limit=50', { token: idToken })
+    queryFn: () => {
+      const params = new URLSearchParams({ limit: '50' });
+      if (pagination.cursor) params.set('cursor', pagination.cursor);
+      return apiRequest<Application[]>(`/users/me/applications?${params.toString()}`, { token: idToken });
+    }
   });
-
-  const drivesLookupQuery = useQuery({
-    queryKey: ['drives', 'lookup'],
-    enabled: Boolean(idToken),
-    queryFn: () => apiRequest<PlacementDrive[]>('/drives?limit=100', { token: idToken })
-  });
-
-  const driveMap = new Map(
-    (drivesLookupQuery.data?.data ?? []).map((drive) => [drive.driveId, drive])
-  );
 
   const handleViewResume = async (resumeDocId: string, applicationId: string) => {
     setError(null);
@@ -205,9 +202,8 @@ export default function StudentApplicationsPage() {
                 'SHORTLISTED',
                 'INTERVIEW_SCHEDULED'
               ].includes(app.status);
-              const linkedDrive = driveMap.get(app.driveId);
-              const companyName = app.companyName ?? linkedDrive?.companyName;
-              const roleTitle = app.roleTitle ?? linkedDrive?.roleTitle;
+              const companyName = app.companyName;
+              const roleTitle = app.roleTitle;
               const driveLabel = companyName
                 ? roleTitle
                   ? `${companyName} — ${roleTitle}`
@@ -267,12 +263,20 @@ export default function StudentApplicationsPage() {
             })}
           </div>
         )}
+        <CursorPagination
+          page={pagination.page}
+          hasPrevious={pagination.hasPrevious}
+          hasNext={Boolean(data?.meta.nextCursor)}
+          isLoading={isLoading}
+          onPrevious={pagination.previous}
+          onNext={() => pagination.next(data?.meta.nextCursor)}
+        />
 
         <ModalDialog
           open={Boolean(detailsTarget)}
           title={
             detailsTarget
-              ? `${detailsTarget.companyName ?? driveMap.get(detailsTarget.driveId)?.companyName ?? 'Application'} — Rounds & Offer`
+              ? `${detailsTarget.companyName ?? 'Application'} — Rounds & Offer`
               : 'Application Details'
           }
           onClose={() => setDetailsTarget(null)}
