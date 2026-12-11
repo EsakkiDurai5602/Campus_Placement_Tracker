@@ -4,6 +4,7 @@ import {
   seedSyntheticData,
   cleanupSyntheticData
 } from '../src/scripts/seedSyntheticData.js';
+import { BatchWriteCommand, PutCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
 import { BadRequestError } from '../src/shared/errors.js';
 
 describe('Dashboard Analytics & 1,000+ Record Seed Generator', () => {
@@ -66,16 +67,58 @@ describe('Dashboard Analytics & 1,000+ Record Seed Generator', () => {
     expect(res.totalItemsWritten).toBeGreaterThan(50);
     expect(docClient.send).toHaveBeenCalled();
 
+    const syntheticPages = [
+      {
+        Items: [{ PK: 'DRIVE#syn-1', SK: 'META', isSynthetic: true }],
+        LastEvaluatedKey: { PK: 'DRIVE#syn-1', SK: 'META' }
+      },
+      { Items: [{ PK: 'USER#syn-1', SK: 'PROFILE', isSynthetic: true }] }
+    ];
+    let syntheticPage = 0;
+    let batchWriteCalls = 0;
     const cleanupClient = {
-      send: vi
-        .fn()
-        .mockResolvedValueOnce({
-          Items: [
-            { PK: 'DRIVE#syn-1', SK: 'META', isSynthetic: true },
-            { PK: 'DRIVE#real-1', SK: 'META', isSynthetic: false }
-          ]
-        })
-        .mockResolvedValueOnce({ UnprocessedItems: {} })
+      send: vi.fn(
+        async (command: ScanCommand | BatchWriteCommand | PutCommand) => {
+          if (command instanceof ScanCommand) {
+            if (String(command.input.FilterExpression).includes('isSynthetic')) {
+              return syntheticPages[syntheticPage++] ?? { Items: [] };
+            }
+            if (String(command.input.FilterExpression).includes('STATS#DAILY')) {
+              return { Items: [{ PK: 'STATS#DAILY', SK: '2026-11-10' }] };
+            }
+            return {
+              Items: [
+                {
+                  entityRecordType: 'PLACEMENT_DRIVE',
+                  isSynthetic: false,
+                  status: 'PUBLISHED',
+                  createdAt: '2026-12-10T00:00:00.000Z'
+                },
+                {
+                  entityRecordType: 'APPLICATION',
+                  isSynthetic: false,
+                  status: 'APPLIED',
+                  createdAt: '2026-12-10T00:01:00.000Z'
+                }
+              ]
+            };
+          }
+          if (command instanceof BatchWriteCommand) {
+            batchWriteCalls += 1;
+            if (batchWriteCalls === 1) {
+              return {
+                UnprocessedItems: {
+                  'placetrack-dev-data': [
+                    command.input.RequestItems?.['placetrack-dev-data']?.[0]
+                  ]
+                }
+              };
+            }
+            return { UnprocessedItems: {} };
+          }
+          return {};
+        }
+      )
     };
     const cleaned = await cleanupSyntheticData({
       docClient: cleanupClient as never,
@@ -83,6 +126,29 @@ describe('Dashboard Analytics & 1,000+ Record Seed Generator', () => {
       environment: 'dev',
       confirm: true
     });
-    expect(cleaned.deletedCount).toBe(1);
+    expect(cleaned).toEqual({ deletedCount: 2, dailyMetricsRebuilt: 1 });
+    expect(syntheticPage).toBe(2);
+    expect(batchWriteCalls).toBe(4);
+    const commands = cleanupClient.send.mock.calls.map(([command]) => command);
+    const scans = commands.filter((command): command is ScanCommand => command instanceof ScanCommand);
+    expect(scans.filter((command) => command.input.FilterExpression === 'isSynthetic = :true')).toHaveLength(2);
+
+    const summaryWrite = commands.find((command): command is PutCommand => command instanceof PutCommand);
+    expect(summaryWrite?.input.Item).toMatchObject({
+      PK: 'STATS#SUMMARY',
+      totalDrives: 1,
+      publishedDrives: 1,
+      APPLIED: 1
+    });
+    expect(
+      cleanupClient.send.mock.calls
+        .map(([command]) => command)
+        .filter((command) => command instanceof BatchWriteCommand)
+        .some((command) =>
+          command.input.RequestItems?.['placetrack-dev-data']?.some(
+            (request) => request.PutRequest?.Item?.entityRecordType === 'DASHBOARD_DAILY'
+          )
+        )
+    ).toBe(true);
   });
 });

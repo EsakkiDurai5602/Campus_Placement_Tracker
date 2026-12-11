@@ -1,6 +1,9 @@
 import {
   BatchWriteCommand,
+  PutCommand,
   ScanCommand,
+  type BatchWriteCommandInput,
+  type ScanCommandInput,
   type DynamoDBDocumentClient
 } from '@aws-sdk/lib-dynamodb';
 import { Keys } from '../repositories/keys.js';
@@ -35,6 +38,18 @@ const STATUSES: ApplicationStatus[] = [
   'OFFERED',
   'REJECTED'
 ];
+const ALL_STATUSES: ApplicationStatus[] = [
+  'APPLIED',
+  'UNDER_REVIEW',
+  'SHORTLISTED',
+  'INTERVIEW_SCHEDULED',
+  'SELECTED',
+  'OFFERED',
+  'REJECTED',
+  'WITHDRAWN'
+];
+
+type BatchWriteRequest = NonNullable<BatchWriteCommandInput['RequestItems']>[string][number];
 
 export interface SyntheticDataset {
   drives: PlacementDrive[];
@@ -131,19 +146,156 @@ async function batchPutAll(
   tableName: string,
   items: Record<string, unknown>[]
 ): Promise<number> {
-  let written = 0;
-  for (let i = 0; i < items.length; i += 25) {
-    const chunk = items.slice(i, i + 25);
-    await docClient.send(
-      new BatchWriteCommand({
-        RequestItems: {
-          [tableName]: chunk.map((Item) => ({ PutRequest: { Item } }))
-        }
+  const requests = items.map((Item) => ({ PutRequest: { Item } }));
+  await batchWriteAll(docClient, tableName, requests);
+  return requests.length;
+}
+
+async function batchWriteAll(
+  docClient: DynamoDBDocumentClient,
+  tableName: string,
+  requests: BatchWriteRequest[]
+): Promise<void> {
+  for (let i = 0; i < requests.length; i += 25) {
+    let pending = requests.slice(i, i + 25);
+    let retries = 0;
+
+    while (pending.length > 0) {
+      const result = await docClient.send(
+        new BatchWriteCommand({
+          RequestItems: { [tableName]: pending }
+        })
+      );
+      pending = result.UnprocessedItems?.[tableName] ?? [];
+      if (pending.length === 0) continue;
+
+      retries += 1;
+      if (retries > 5) {
+        throw new Error(`DynamoDB left ${pending.length} batch writes unprocessed after retries.`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50 * 2 ** retries));
+    }
+  }
+}
+
+async function scanAll(
+  docClient: DynamoDBDocumentClient,
+  input: Omit<ScanCommandInput, 'ExclusiveStartKey'>
+): Promise<Record<string, unknown>[]> {
+  const items: Record<string, unknown>[] = [];
+  let lastKey: Record<string, unknown> | undefined;
+
+  do {
+    const result = await docClient.send(
+      new ScanCommand({
+        ...input,
+        ...(lastKey ? { ExclusiveStartKey: lastKey } : {})
       })
     );
-    written += chunk.length;
+    items.push(...(result.Items ?? []));
+    lastKey = result.LastEvaluatedKey as Record<string, unknown> | undefined;
+  } while (lastKey);
+
+  return items;
+}
+
+function getMetricDate(item: Record<string, unknown>): string {
+  const createdAt = item.createdAt;
+  if (typeof createdAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(createdAt)) {
+    throw new Error('Cannot rebuild dashboard metrics: a drive or application has an invalid createdAt.');
   }
-  return written;
+  return createdAt.slice(0, 10);
+}
+
+async function calculateDashboardMetrics(
+  docClient: DynamoDBDocumentClient,
+  tableName: string
+): Promise<{ summary: Record<string, unknown>; dailyItems: Record<string, unknown>[] }> {
+  const records = await scanAll(docClient, {
+    TableName: tableName,
+    ProjectionExpression: 'entityRecordType, isSynthetic, #status, createdAt',
+    ExpressionAttributeNames: { '#status': 'status' }
+  });
+  const drives = records.filter(
+    (item) => item.entityRecordType === 'PLACEMENT_DRIVE' && item.isSynthetic !== true
+  );
+  const applications = records.filter(
+    (item) => item.entityRecordType === 'APPLICATION' && item.isSynthetic !== true
+  );
+  const statusCounts: Record<string, number> = Object.fromEntries(
+    ALL_STATUSES.map((status) => [status, 0])
+  );
+  const dailyMetrics = new Map<string, { drivesCreated: number; applicationsSubmitted: number }>();
+
+  for (const drive of drives) {
+    const date = getMetricDate(drive);
+    const daily = dailyMetrics.get(date) ?? { drivesCreated: 0, applicationsSubmitted: 0 };
+    daily.drivesCreated += 1;
+    dailyMetrics.set(date, daily);
+  }
+
+  for (const application of applications) {
+    const status = application.status;
+    if (typeof status !== 'string' || !ALL_STATUSES.includes(status as ApplicationStatus)) {
+      throw new Error('Cannot rebuild dashboard metrics: an application has an invalid status.');
+    }
+    statusCounts[status] = (statusCounts[status] ?? 0) + 1;
+
+    const date = getMetricDate(application);
+    const daily = dailyMetrics.get(date) ?? { drivesCreated: 0, applicationsSubmitted: 0 };
+    daily.applicationsSubmitted += 1;
+    dailyMetrics.set(date, daily);
+  }
+
+  const dailyItems = [...dailyMetrics.entries()].map(([date, counts]) => ({
+    ...Keys.dashboardDaily(date),
+    entityRecordType: 'DASHBOARD_DAILY',
+    ...counts
+  }));
+  const summary: Record<string, unknown> = {
+    ...Keys.dashboardSummary(),
+    entityRecordType: 'DASHBOARD_SUMMARY',
+    totalDrives: drives.length,
+    publishedDrives: drives.filter((drive) => drive.status === 'PUBLISHED').length,
+    ...statusCounts
+  };
+
+  return { summary, dailyItems };
+}
+
+async function persistDashboardMetrics(
+  docClient: DynamoDBDocumentClient,
+  tableName: string,
+  metrics: { summary: Record<string, unknown>; dailyItems: Record<string, unknown>[] }
+): Promise<void> {
+  const existingDailyItems = await scanAll(docClient, {
+    TableName: tableName,
+    FilterExpression: 'PK = :pk',
+    ExpressionAttributeValues: { ':pk': 'STATS#DAILY' },
+    ProjectionExpression: 'PK, SK'
+  });
+  await batchWriteAll(
+    docClient,
+    tableName,
+    existingDailyItems.map((item) => ({
+      DeleteRequest: {
+        Key: { PK: String(item.PK), SK: String(item.SK) }
+      }
+    }))
+  );
+
+  await docClient.send(
+    new PutCommand({
+      TableName: tableName,
+      Item: metrics.summary
+    })
+  );
+
+  await batchWriteAll(
+    docClient,
+    tableName,
+    metrics.dailyItems.map((Item) => ({ PutRequest: { Item } }))
+  );
 }
 
 export async function seedSyntheticData(options: {
@@ -248,7 +400,7 @@ export async function cleanupSyntheticData(options: {
   tableName: string;
   environment: string;
   confirm: boolean;
-}): Promise<{ deletedCount: number }> {
+}): Promise<{ deletedCount: number; dailyMetricsRebuilt: number }> {
   if (options.environment === 'prod') {
     throw new BadRequestError('Refusing to run synthetic cleanup against production.');
   }
@@ -256,29 +408,36 @@ export async function cleanupSyntheticData(options: {
     throw new BadRequestError('Explicit confirmation is required before cleanup.');
   }
 
-  const scanRes = await options.docClient.send(
-    new ScanCommand({
-      TableName: options.tableName,
-      FilterExpression: 'isSynthetic = :true',
-      ExpressionAttributeValues: { ':true': true },
-      ProjectionExpression: 'PK, SK, isSynthetic'
-    })
+  const targets = await scanAll(options.docClient, {
+    TableName: options.tableName,
+    FilterExpression: 'isSynthetic = :true',
+    ExpressionAttributeValues: { ':true': true },
+    ProjectionExpression: 'PK, SK, isSynthetic'
+  });
+
+  const syntheticItems = targets.filter((item) => item.isSynthetic === true);
+  const dashboardMetrics = await calculateDashboardMetrics(
+    options.docClient,
+    options.tableName
+  );
+  await batchWriteAll(
+    options.docClient,
+    options.tableName,
+    syntheticItems.map((item) => ({
+      DeleteRequest: {
+        Key: { PK: String(item.PK), SK: String(item.SK) }
+      }
+    }))
   );
 
-  const targets = (scanRes.Items ?? []).filter((item) => item.isSynthetic === true);
-  let deletedCount = 0;
-  for (let i = 0; i < targets.length; i += 25) {
-    const chunk = targets.slice(i, i + 25);
-    await options.docClient.send(
-      new BatchWriteCommand({
-        RequestItems: {
-          [options.tableName]: chunk.map((item) => ({
-            DeleteRequest: { Key: { PK: item.PK, SK: item.SK } }
-          }))
-        }
-      })
-    );
-    deletedCount += chunk.length;
-  }
-  return { deletedCount };
+  await persistDashboardMetrics(
+    options.docClient,
+    options.tableName,
+    dashboardMetrics
+  );
+
+  return {
+    deletedCount: syntheticItems.length,
+    dailyMetricsRebuilt: dashboardMetrics.dailyItems.length
+  };
 }
