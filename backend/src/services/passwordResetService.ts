@@ -60,16 +60,49 @@ export class PasswordResetService {
     }
 
     try {
+      const textBody = [
+        'Hello,',
+        '',
+        'We received a request to reset the password for your PlaceTrack account.',
+        '',
+        `Your email verification code is: ${otp}`,
+        '',
+        'Enter this code on the PlaceTrack password reset screen to verify your email and continue.',
+        'This code expires in 10 minutes and can only be used once.',
+        '',
+        'For your security, never share this code with anyone. PlaceTrack staff will never ask you for it.',
+        '',
+        'If you did not request a password reset, ignore this email. Your password has not been changed.',
+        '',
+        'Regards,',
+        'PlaceTrack Support'
+      ].join('\n');
+      const htmlBody = [
+        '<!doctype html>',
+        '<html lang="en">',
+        '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>',
+        '<body style="margin:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">',
+        '<div style="max-width:560px;margin:32px auto;padding:24px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;">',
+        '<h1 style="margin:0 0 16px;font-size:22px;color:#4338ca;">PlaceTrack</h1>',
+        '<h2 style="margin:0 0 12px;font-size:18px;">Password reset email verification</h2>',
+        '<p style="font-size:15px;line-height:1.6;">We received a request to reset the password for your PlaceTrack account. Enter this code on the password reset screen to verify your email and continue:</p>',
+        `<p style="margin:24px 0;padding:16px;text-align:center;background:#eef2ff;border-radius:8px;font-size:28px;font-weight:700;letter-spacing:6px;color:#312e81;">${otp}</p>`,
+        '<p style="font-size:14px;line-height:1.6;"><strong>This code expires in 10 minutes and can only be used once.</strong> Never share it with anyone. PlaceTrack staff will never ask you for this code.</p>',
+        '<p style="font-size:14px;line-height:1.6;">If you did not request a password reset, you can ignore this email. Your password has not been changed.</p>',
+        '<p style="margin:24px 0 0;font-size:14px;line-height:1.6;">Regards,<br><strong>PlaceTrack Support</strong></p>',
+        '</div>',
+        '</body>',
+        '</html>'
+      ].join('');
       await this.sesClient.send(
         new SendEmailCommand({
           Source: this.senderEmail,
           Destination: { ToAddresses: [normalizedEmail] },
           Message: {
-            Subject: { Data: '[PlaceTrack] Password reset code' },
+            Subject: { Data: 'Your PlaceTrack password reset verification code' },
             Body: {
-              Text: {
-                Data: `Your PlaceTrack password reset code is ${otp}. It expires in 10 minutes. If you did not request this, you can ignore this email.`
-              }
+              Text: { Data: textBody },
+              Html: { Data: htmlBody }
             }
           }
         })

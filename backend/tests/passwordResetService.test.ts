@@ -133,6 +133,12 @@ describe('PasswordResetService', () => {
     const sentCommand = sendEmail.mock.calls[0]?.[0] as SendEmailCommand;
     expect(sentCommand).toBeInstanceOf(SendEmailCommand);
     expect(sentCommand.input.Message?.Body?.Text?.Data).toContain('042731');
+    expect(sentCommand.input.Message?.Subject?.Data).toContain('PlaceTrack');
+    expect(sentCommand.input.Message?.Body?.Text?.Data).toContain(
+      'verify your email and continue'
+    );
+    expect(sentCommand.input.Message?.Body?.Text?.Data).toContain('expires in 10 minutes');
+    expect(sentCommand.input.Message?.Body?.Html?.Data).toContain('042731');
     expect(store.record?.otpHash).not.toBe('042731');
 
     await expect(
