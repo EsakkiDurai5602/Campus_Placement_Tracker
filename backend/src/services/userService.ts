@@ -49,14 +49,21 @@ export class UserService {
 
   async provisionUser(
     actor: AuthContext,
-    input: { email: string; fullName: string; role: Extract<Role, 'TPO' | 'RECRUITER'>; companyName?: string | undefined },
+    input: {
+      email: string;
+      fullName: string;
+      role: Extract<Role, 'TPO' | 'RECRUITER'>;
+      companyName?: string | undefined;
+      password?: string | undefined;
+    },
     requestId: string
   ): Promise<UserProfile> {
     assertPermission(actor, 'user:provision');
     const { userSub } = await this.cognitoAuthService.adminCreateStaffUser(
       input.email,
       input.fullName,
-      input.role
+      input.role,
+      input.password
     );
 
     return this.userRepo.createUser(

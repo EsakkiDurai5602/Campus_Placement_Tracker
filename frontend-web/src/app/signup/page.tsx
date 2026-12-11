@@ -114,6 +114,21 @@ export default function SignupPage() {
               <input id="su-email" type="email" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" {...form.register('email')} />
               {form.formState.errors.email && <p className="mt-1 text-xs text-rose-600">{form.formState.errors.email.message}</p>}
             </div>
+            <div>
+              <label htmlFor="su-password" className="block text-sm font-medium text-slate-700">
+                Password (8+ chars, uppercase, lowercase, number)
+              </label>
+              <input
+                id="su-password"
+                type="password"
+                autoComplete="new-password"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                {...form.register('password')}
+              />
+              {form.formState.errors.password && (
+                <p className="mt-1 text-xs text-rose-600">{form.formState.errors.password.message}</p>
+              )}
+            </div>
             <div className="grid grid-cols-3 gap-3">
               <div>
                 <label htmlFor="su-dept" className="block text-sm font-medium text-slate-700">Dept</label>

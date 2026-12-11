@@ -146,6 +146,31 @@ export interface OfferRecord {
   issuedAt: string;
 }
 
+export interface ChatMessage {
+  messageId: string;
+  applicationId: string;
+  driveId: string;
+  senderUserId: string;
+  senderName: string;
+  senderRole: Extract<Role, 'STUDENT' | 'RECRUITER'>;
+  body: string;
+  createdAt: string;
+}
+
+export interface ChatConversation {
+  applicationId: string;
+  driveId: string;
+  companyName: string;
+  roleTitle: string;
+  studentId: string;
+  studentName: string;
+  studentEmail: string;
+  applicationStatus: ApplicationStatus;
+  assignedRecruiterIds: string[];
+  lastMessage?: ChatMessage | undefined;
+  updatedAt: string;
+}
+
 export interface NotificationItem {
   notificationId: string;
   userId: string;

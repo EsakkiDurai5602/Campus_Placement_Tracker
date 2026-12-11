@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs, useRouter } from 'expo-router';
-import { Pressable } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useMobileAuth } from '../../src/auth/MobileAuthContext';
 
 export default function TabsLayout() {
@@ -9,6 +9,7 @@ export default function TabsLayout() {
   const isTpo = user?.role === 'TPO';
   const isRecruiterOrTpo = user?.role === 'RECRUITER' || isTpo;
   const isStudentOrTpo = user?.role === 'STUDENT' || isTpo;
+  const canChat = user?.role === 'STUDENT' || user?.role === 'RECRUITER';
 
   return (
     <Tabs
@@ -24,13 +25,24 @@ export default function TabsLayout() {
         },
         headerShadowVisible: true,
         headerRight: () => (
-          <Pressable
-            onPress={() => router.push('/notifications')}
-            style={{ marginRight: 14, padding: 6 }}
-            accessibilityLabel="Notifications"
-          >
-            <Ionicons name="notifications-outline" size={22} color="#334155" />
-          </Pressable>
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginRight: 10 }}>
+            {canChat && (
+              <Pressable
+                onPress={() => router.push('/chat')}
+                style={{ padding: 6 }}
+                accessibilityLabel="Messages"
+              >
+                <Ionicons name="chatbubbles-outline" size={21} color="#334155" />
+              </Pressable>
+            )}
+            <Pressable
+              onPress={() => router.push('/notifications')}
+              style={{ padding: 6 }}
+              accessibilityLabel="Notifications"
+            >
+              <Ionicons name="notifications-outline" size={22} color="#334155" />
+            </Pressable>
+          </View>
         ),
         tabBarActiveTintColor: '#4f46e5',
         tabBarInactiveTintColor: '#64748b',

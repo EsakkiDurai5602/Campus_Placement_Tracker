@@ -1,9 +1,12 @@
 import {
   AdminAddUserToGroupCommand,
   AdminConfirmSignUpCommand,
+  AdminSetUserPasswordCommand,
   AdminUpdateUserAttributesCommand,
   CognitoIdentityProviderClient,
+  ConfirmForgotPasswordCommand,
   ConfirmSignUpCommand,
+  ForgotPasswordCommand,
   InitiateAuthCommand,
   ResendConfirmationCodeCommand,
   RespondToAuthChallengeCommand,
@@ -36,12 +39,17 @@ export class CognitoAuthService {
     this.client = clientOverride ?? new CognitoIdentityProviderClient({ region });
   }
 
-  async signup(email: string, fullName: string): Promise<{ userSub: string; userConfirmed: boolean }> {
+  async signup(
+    email: string,
+    fullName: string,
+    password?: string
+  ): Promise<{ userSub: string; userConfirmed: boolean }> {
     try {
       const res = await this.client.send(
         new SignUpCommand({
           ClientId: this.clientId,
           Username: email,
+          ...(password ? { Password: password } : {}),
           UserAttributes: [
             { Name: 'email', Value: email },
             { Name: 'name', Value: fullName }
@@ -141,6 +149,83 @@ export class CognitoAuthService {
     }
   }
 
+  async loginWithPassword(email: string, password: string): Promise<AuthTokens> {
+    try {
+      const res = await this.client.send(
+        new InitiateAuthCommand({
+          ClientId: this.clientId,
+          AuthFlow: 'USER_PASSWORD_AUTH',
+          AuthParameters: {
+            USERNAME: email,
+            PASSWORD: password
+          }
+        })
+      );
+      const auth = res.AuthenticationResult;
+      if (!auth?.AccessToken || !auth.IdToken) {
+        throw new UnauthorizedError('Invalid email or password.');
+      }
+      return {
+        accessToken: auth.AccessToken,
+        idToken: auth.IdToken,
+        ...(auth.RefreshToken ? { refreshToken: auth.RefreshToken } : {}),
+        expiresIn: auth.ExpiresIn ?? 3600
+      };
+    } catch (err) {
+      throw this.mapCognitoError(err, 'login');
+    }
+  }
+
+  async forgotPassword(email: string): Promise<{ sent: boolean }> {
+    try {
+      await this.client.send(
+        new ForgotPasswordCommand({
+          ClientId: this.clientId,
+          Username: email
+        })
+      );
+      return { sent: true };
+    } catch (err) {
+      throw this.mapCognitoError(err, 'resend');
+    }
+  }
+
+  async confirmForgotPassword(
+    email: string,
+    otp: string,
+    newPassword: string
+  ): Promise<{ reset: boolean }> {
+    try {
+      await this.client.send(
+        new ConfirmForgotPasswordCommand({
+          ClientId: this.clientId,
+          Username: email,
+          ConfirmationCode: otp,
+          Password: newPassword
+        })
+      );
+      return { reset: true };
+    } catch (err) {
+      throw this.mapCognitoError(err, 'confirm');
+    }
+  }
+
+  async setUserPassword(email: string, newPassword: string): Promise<{ updated: boolean }> {
+    try {
+      await this.client.send(
+        new AdminSetUserPasswordCommand({
+          UserPoolId: this.userPoolId,
+          Username: email,
+          Password: newPassword,
+          Permanent: true
+        })
+      );
+      return { updated: true };
+    } catch (err) {
+      throw this.mapCognitoError(err, 'provision');
+    }
+  }
+
   async refreshSession(refreshToken: string): Promise<AuthTokens> {
     try {
       const res = await this.client.send(
@@ -169,13 +254,15 @@ export class CognitoAuthService {
   async adminCreateStaffUser(
     email: string,
     fullName: string,
-    role: Extract<Role, 'TPO' | 'RECRUITER'>
+    role: Extract<Role, 'TPO' | 'RECRUITER'>,
+    password?: string
   ): Promise<{ userSub: string }> {
     try {
       const signUpRes = await this.client.send(
         new SignUpCommand({
           ClientId: this.clientId,
           Username: email,
+          ...(password ? { Password: password } : {}),
           UserAttributes: [
             { Name: 'email', Value: email },
             { Name: 'name', Value: fullName }
@@ -192,6 +279,17 @@ export class CognitoAuthService {
           new AdminConfirmSignUpCommand({
             UserPoolId: this.userPoolId,
             Username: email
+          })
+        );
+      }
+
+      if (password) {
+        await this.client.send(
+          new AdminSetUserPasswordCommand({
+            UserPoolId: this.userPoolId,
+            Username: email,
+            Password: password,
+            Permanent: true
           })
         );
       }

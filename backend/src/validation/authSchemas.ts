@@ -3,11 +3,19 @@ import { safeTextSchema } from './safeText.js';
 
 const emailSchema = z.string().trim().email().max(254).transform((e) => e.toLowerCase());
 const safeText = (max: number) => safeTextSchema(1, max);
+const passwordSchema = z
+  .string()
+  .min(8, 'Password must be at least 8 characters.')
+  .max(128, 'Password must be at most 128 characters.')
+  .regex(/[a-z]/, 'Password must include a lowercase letter.')
+  .regex(/[A-Z]/, 'Password must include an uppercase letter.')
+  .regex(/\d/, 'Password must include a number.');
 
 export const signupSchema = z
   .object({
     email: emailSchema,
     fullName: safeText(120),
+    password: passwordSchema.optional(),
     department: safeText(80).optional(),
     graduationYear: z.number().int().min(2020).max(2035).optional(),
     cgpa: z.number().min(0).max(10).optional()
@@ -41,6 +49,33 @@ export const loginVerifySchema = z
   })
   .strict();
 
+export const loginPasswordSchema = z
+  .object({
+    email: emailSchema,
+    password: z.string().min(1, 'Password is required.').max(128)
+  })
+  .strict();
+
+export const forgotPasswordSchema = z
+  .object({
+    email: emailSchema
+  })
+  .strict();
+
+export const resetPasswordSchema = z
+  .object({
+    email: emailSchema,
+    otp: z.string().trim().regex(/^\d{6,8}$/, 'OTP must be 6 to 8 digits.'),
+    newPassword: passwordSchema
+  })
+  .strict();
+
+export const setPasswordSchema = z
+  .object({
+    newPassword: passwordSchema
+  })
+  .strict();
+
 export const refreshSchema = z
   .object({
     refreshToken: z.string().min(1).max(4096)
@@ -62,7 +97,8 @@ export const provisionUserSchema = z
     email: emailSchema,
     fullName: safeText(120),
     role: z.enum(['TPO', 'RECRUITER']),
-    companyName: safeText(120).optional()
+    companyName: safeText(120).optional(),
+    password: passwordSchema.optional()
   })
   .strict();
 

@@ -12,6 +12,7 @@ describe('Web Form & Upload Validation', () => {
       signupFormSchema.parse({
         email: 's1@campus.edu',
         fullName: 'Alice Student',
+        password: 'Password123',
         department: 'CSE',
         graduationYear: '2027',
         cgpa: '8.5'

@@ -4,8 +4,8 @@ PlaceTrack is a serverless Campus Placement Tracker SaaS built for **Cybernetics
 
 It supports three independently authenticated and server-enforced roles:
 - **TPO (Training & Placement Officer)**: Creates, updates, publishes, and closes placement drives; assigns recruiters; provisions `TPO`/`RECRUITER` accounts; monitors daily & status analytics; inspects immutable DynamoDB audit trails.
-- **Student**: Registers & signs in via Cognito Email OTP, browses/searches/filters published drives, uploads private documents (PDF/JPG/PNG ≤ 5 MB), applies once per drive, tracks live status changes & interview rounds, views offers, and works offline on Android with SQLite + automatic outbox sync.
-- **Recruiter**: Accesses only assigned drives and applicants, shortlists/rejects candidates, schedules/scores interview rounds, and issues offers.
+- **Student**: Registers & signs in via Cognito password or Email OTP, browses/searches/filters published drives, uploads private documents (PDF/JPG/PNG ≤ 5 MB), applies once per drive, chats with assigned recruiters, tracks live status changes & interview rounds, views offers, and works offline on Android with SQLite + automatic outbox sync.
+- **Recruiter**: Accesses only assigned drives and applicants, chats with applicants, shortlists/rejects candidates, schedules/scores interview rounds, and issues offers.
 
 ---
 
@@ -13,7 +13,9 @@ It supports three independently authenticated and server-enforced roles:
 
 | Feature | Code & Unit Tests | Live AWS / Device Verification |
 | :--- | :--- | :--- |
-| Cognito Email OTP Signup & Login (`ESSENTIALS` / `COGNITO_DEFAULT`) | **Implemented** (`backend`, `frontend-web`, `frontend-mobile`) | **Verified live** (`ap-southeast-2_E72UybJdX`, `COGNITO_DEFAULT` OTP confirmed) |
+| Cognito Password Login & Email OTP Signup/Login | **Implemented** (`backend`, `frontend-web`, `frontend-mobile`; password reset on web) | **Rebuild required**; password auth flow enabled in SAM template |
+| Applicant ↔ Assigned Recruiter Chat | **Implemented** (REST endpoints, WebSocket refresh, web/mobile screens, RBAC tests) | **Rebuild required**; not deployed to AWS by this change |
+| Demo Seed Accounts, Drives, Applications & Starter Chats | **Implemented** (`npm run seed:demo`; 10 students, 4 recruiters, existing TPO preserved) | **Run seed after AWS deploy**; see [AWS deployment guide](docs/DEPLOYMENT_AWS.md) |
 | Server-side RBAC & State Machines (`TPO`/`STUDENT`/`RECRUITER`) | **Implemented** (`rbac.ts`, `stateMachine.ts`) | **Deployed** (`placetrack-dev` Lambdas + HTTP API; Postman E2E pending staff tokens) |
 | Drive CRUD, Prefix Search, Filters & Cursor Pagination | **Implemented** (`drives.ts`, `driveRepository.ts`) | **Verified live** (`placetrack-dev-data` seeded with `3,026` items: 50 drives, 100 students, 950 apps) |
 | Atomic Single-Apply, Rounds & Offers | **Implemented** (`applications.ts`, `TransactWriteCommand`) | **Deployed** (`placetrack-dev` live; E2E walkthrough pending) |
@@ -56,7 +58,7 @@ Copy `.env.example` into `.env.local` for `frontend-web` and `.env` for `fronten
 
 ### 3. Run All Checks Locally
 ```powershell
-# Backend (TypeScript, ESLint, 56 Vitest tests across 17 files — 86.01% stmt/line coverage)
+# Backend (TypeScript, ESLint, Vitest)
 cd backend; npm run build; npm run lint; npm run test:coverage; cd ..
 
 # Web (TypeScript, ESLint, 6 Vitest tests across 3 files, Production Next.js build)

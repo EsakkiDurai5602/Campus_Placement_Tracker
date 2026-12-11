@@ -243,6 +243,14 @@
         "Policies": {
           "SignInPolicy": {
             "AllowedFirstAuthFactors": ["EMAIL_OTP", "PASSWORD"]
+          },
+          "PasswordPolicy": {
+            "MinimumLength": 8,
+            "RequireLowercase": true,
+            "RequireUppercase": true,
+            "RequireNumbers": true,
+            "RequireSymbols": false,
+            "TemporaryPasswordValidityDays": 7
           }
         },
         "EmailConfiguration": {
@@ -285,6 +293,7 @@
         "PreventUserExistenceErrors": "ENABLED",
         "ExplicitAuthFlows": [
           "ALLOW_USER_AUTH",
+          "ALLOW_USER_PASSWORD_AUTH",
           "ALLOW_REFRESH_TOKEN_AUTH",
           "ALLOW_USER_SRP_AUTH"
         ]
@@ -535,6 +544,15 @@
                   { "Fn::GetAtt": ["PlaceTrackTable", "Arn"] },
                   { "Fn::Sub": "${PlaceTrackTable.Arn}/index/GSI1" }
                 ]
+              },
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "cognito-idp:AdminSetUserPassword"
+                ],
+                "Resource": [
+                  { "Fn::GetAtt": ["PlaceTrackUserPool", "Arn"] }
+                ]
               }
             ]
           }
@@ -583,6 +601,41 @@
               "Path": "/api/v1/auth/login/verify",
               "Method": "POST",
               "Auth": { "Authorizer": "NONE" }
+            }
+          },
+          "AuthLoginPassword": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/auth/login/password",
+              "Method": "POST",
+              "Auth": { "Authorizer": "NONE" }
+            }
+          },
+          "AuthForgotPassword": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/auth/password/forgot",
+              "Method": "POST",
+              "Auth": { "Authorizer": "NONE" }
+            }
+          },
+          "AuthResetPassword": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/auth/password/reset",
+              "Method": "POST",
+              "Auth": { "Authorizer": "NONE" }
+            }
+          },
+          "AuthSetPassword": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/auth/password/set",
+              "Method": "POST"
             }
           },
           "AuthRefresh": {
@@ -647,7 +700,8 @@
                 "Action": [
                   "cognito-idp:AdminConfirmSignUp",
                   "cognito-idp:AdminUpdateUserAttributes",
-                  "cognito-idp:AdminAddUserToGroup"
+                  "cognito-idp:AdminAddUserToGroup",
+                  "cognito-idp:AdminSetUserPassword"
                 ],
                 "Resource": [
                   { "Fn::GetAtt": ["PlaceTrackUserPool", "Arn"] }
@@ -844,7 +898,8 @@
                   "dynamodb:PutItem",
                   "dynamodb:UpdateItem",
                   "dynamodb:DeleteItem",
-                  "dynamodb:Query"
+                  "dynamodb:Query",
+                  "dynamodb:BatchGetItem"
                 ],
                 "Resource": [
                   { "Fn::GetAtt": ["PlaceTrackTable", "Arn"] },
@@ -947,6 +1002,30 @@
               "ApiId": { "Ref": "PlaceTrackHttpApi" },
               "Path": "/api/v1/applications/{applicationId}/offer",
               "Method": "GET"
+            }
+          },
+          "ChatConversationsList": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/chat/conversations",
+              "Method": "GET"
+            }
+          },
+          "ChatMessagesList": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/applications/{applicationId}/messages",
+              "Method": "GET"
+            }
+          },
+          "ChatMessageSend": {
+            "Type": "HttpApi",
+            "Properties": {
+              "ApiId": { "Ref": "PlaceTrackHttpApi" },
+              "Path": "/api/v1/applications/{applicationId}/messages",
+              "Method": "POST"
             }
           }
         }

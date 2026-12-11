@@ -1,24 +1,41 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { KeyRound, Mail, ShieldCheck } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { apiRequest, ApiClientError } from '@/lib/api/client';
-import { loginEmailSchema, otpFormSchema } from '@/lib/validation/forms';
+import {
+  loginEmailSchema,
+  loginPasswordSchema,
+  otpFormSchema,
+  passwordValueSchema
+} from '@/lib/validation/forms';
 import { getDashboardPathForRole, useAuth } from '@/features/auth/AuthContext';
 import { Button, Card, ErrorBanner } from '@/components/ui/primitives';
 import { useFeedback } from '@/components/ui/Feedback';
+
+type LoginMethod = 'PASSWORD' | 'OTP';
 
 export default function LoginPage() {
   const router = useRouter();
   const { user, setSessionTokens } = useAuth();
   const { showFeedback } = useFeedback();
+
+  const [method, setMethod] = useState<LoginMethod>('PASSWORD');
   const [step, setStep] = useState<'EMAIL' | 'OTP'>('EMAIL');
+  const [showPwd, setShowPwd] = useState(false);
+  const [forgotMode, setForgotMode] = useState<'NONE' | 'REQUEST' | 'CONFIRM'>('NONE');
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotOtp, setForgotOtp] = useState('');
+  const [forgotNewPwd, setForgotNewPwd] = useState('');
+
   const [email, setEmail] = useState('');
   const [session, setSession] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -26,6 +43,7 @@ export default function LoginPage() {
     }
   }, [user, router]);
 
+  const passwordForm = useForm({ resolver: zodResolver(loginPasswordSchema) });
   const emailForm = useForm({ resolver: zodResolver(loginEmailSchema) });
   const otpForm = useForm({ resolver: zodResolver(otpFormSchema) });
 
@@ -41,7 +59,32 @@ export default function LoginPage() {
     );
   }
 
-  const onStartLogin = emailForm.handleSubmit(async (values) => {
+  const completeLogin = async (tokens: { idToken: string; refreshToken?: string; expiresIn: number }) => {
+    await setSessionTokens(tokens);
+    const me = await apiRequest<{ role: 'TPO' | 'RECRUITER' | 'STUDENT' }>('/auth/me', {
+      token: tokens.idToken
+    });
+    showFeedback({ type: 'success', message: 'Signed in successfully.' });
+    router.replace(getDashboardPathForRole(me.data.role));
+  };
+
+  const onPasswordLogin = passwordForm.handleSubmit(async (values) => {
+    setError(null);
+    try {
+      const res = await apiRequest<{ idToken: string; refreshToken?: string; expiresIn: number }>(
+        '/auth/login/password',
+        {
+          method: 'POST',
+          body: { email: values.email, password: values.password }
+        }
+      );
+      await completeLogin(res.data);
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Invalid email or password.');
+    }
+  });
+
+  const onStartOtpLogin = emailForm.handleSubmit(async (values) => {
     setError(null);
     try {
       const res = await apiRequest<{ challengeName: string; session: string }>('/auth/login/start', {
@@ -61,30 +104,74 @@ export default function LoginPage() {
   const onVerifyOtp = otpForm.handleSubmit(async (values) => {
     setError(null);
     try {
-      const res = await apiRequest<{
-        idToken: string;
-        refreshToken?: string;
-        expiresIn: number;
-      }>('/auth/login/verify', {
-        method: 'POST',
-        body: { email, session, otp: values.otp }
-      });
-      await setSessionTokens(res.data);
-      const me = await apiRequest<{ role: 'TPO' | 'RECRUITER' | 'STUDENT' }>('/auth/me', {
-        token: res.data.idToken
-      });
-      showFeedback({ type: 'success', message: 'Signed in successfully.' });
-      router.replace(getDashboardPathForRole(me.data.role));
+      const res = await apiRequest<{ idToken: string; refreshToken?: string; expiresIn: number }>(
+        '/auth/login/verify',
+        {
+          method: 'POST',
+          body: { email, session, otp: values.otp }
+        }
+      );
+      await completeLogin(res.data);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : 'Invalid or expired OTP.');
     }
   });
 
+  const handleRequestReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      await apiRequest('/auth/password/forgot', {
+        method: 'POST',
+        body: { email: forgotEmail.trim() }
+      });
+      setForgotMode('CONFIRM');
+      showFeedback({ type: 'info', message: `Reset OTP sent to ${forgotEmail.trim()}.` });
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Unable to start password reset.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const parsedPwd = passwordValueSchema.safeParse(forgotNewPwd);
+    if (!parsedPwd.success) {
+      setError(parsedPwd.error.issues[0]?.message ?? 'Invalid password format.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await apiRequest('/auth/password/reset', {
+        method: 'POST',
+        body: {
+          email: forgotEmail.trim(),
+          otp: forgotOtp.trim(),
+          newPassword: forgotNewPwd
+        }
+      });
+      setForgotMode('NONE');
+      setForgotOtp('');
+      setForgotNewPwd('');
+      passwordForm.setValue('email', forgotEmail.trim());
+      showFeedback({ type: 'success', message: 'Password updated! Sign in with your new password.' });
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : 'Unable to reset password.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-md py-10">
       <Card>
         <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-          {step === 'EMAIL' ? (
+          {method === 'PASSWORD' ? (
+            <Lock className="h-5 w-5" aria-hidden="true" />
+          ) : step === 'EMAIL' ? (
             <ShieldCheck className="h-5 w-5" aria-hidden="true" />
           ) : (
             <KeyRound className="h-5 w-5" aria-hidden="true" />
@@ -92,13 +179,178 @@ export default function LoginPage() {
         </div>
         <h1 className="text-xl font-bold text-slate-900">Sign in to PlaceTrack</h1>
         <p className="mt-1 text-sm text-slate-600">
-          Passwordless Amazon Cognito Email OTP login for Students, Recruiters, and TPO.
+          Sign in with your Password or Amazon Cognito Email OTP (Students, Recruiters &amp; TPO).
         </p>
 
-        {error && <div className="mt-4"><ErrorBanner message={error} /></div>}
+        {forgotMode === 'NONE' && (
+          <div className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => {
+                setMethod('PASSWORD');
+                setError(null);
+              }}
+              className={`rounded-lg py-2 transition ${
+                method === 'PASSWORD'
+                  ? 'bg-white text-indigo-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Password Login
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMethod('OTP');
+                setError(null);
+              }}
+              className={`rounded-lg py-2 transition ${
+                method === 'OTP'
+                  ? 'bg-white text-indigo-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Email OTP Login
+            </button>
+          </div>
+        )}
 
-        {step === 'EMAIL' ? (
-          <form key="login-email-form" onSubmit={onStartLogin} className="mt-5 space-y-4">
+        {error && (
+          <div className="mt-4">
+            <ErrorBanner message={error} />
+          </div>
+        )}
+
+        {forgotMode !== 'NONE' ? (
+          forgotMode === 'REQUEST' ? (
+            <form onSubmit={(e) => void handleRequestReset(e)} className="mt-5 space-y-4">
+              <p className="text-xs text-slate-600">
+                Enter your account email to receive a password reset OTP.
+              </p>
+              <div>
+                <label htmlFor="fp-email" className="block text-sm font-medium text-slate-700">
+                  Email address
+                </label>
+                <input
+                  id="fp-email"
+                  type="email"
+                  required
+                  value={forgotEmail}
+                  onChange={(e) => setForgotEmail(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="flex gap-2">
+                <Button type="button" variant="secondary" onClick={() => setForgotMode('NONE')}>
+                  Back
+                </Button>
+                <Button type="submit" className="flex-1" disabled={busy}>
+                  {busy ? 'Sending...' : 'Send Reset OTP'}
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={(e) => void handleConfirmReset(e)} className="mt-5 space-y-4">
+              <div>
+                <label htmlFor="fp-otp" className="block text-sm font-medium text-slate-700">
+                  Reset OTP
+                </label>
+                <input
+                  id="fp-otp"
+                  required
+                  value={forgotOtp}
+                  onChange={(e) => setForgotOtp(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="fp-new" className="block text-sm font-medium text-slate-700">
+                  New Password (8+ chars, upper, lower, number)
+                </label>
+                <input
+                  id="fp-new"
+                  type="password"
+                  required
+                  value={forgotNewPwd}
+                  onChange={(e) => setForgotNewPwd(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="flex gap-2">
+                <Button type="button" variant="secondary" onClick={() => setForgotMode('NONE')}>
+                  Cancel
+                </Button>
+                <Button type="submit" className="flex-1" disabled={busy}>
+                  {busy ? 'Resetting...' : 'Reset Password'}
+                </Button>
+              </div>
+            </form>
+          )
+        ) : method === 'PASSWORD' ? (
+          <form key="login-password-form" onSubmit={onPasswordLogin} className="mt-5 space-y-4">
+            <div>
+              <label htmlFor="pwd-email" className="block text-sm font-medium text-slate-700">
+                Email address
+              </label>
+              <input
+                id="pwd-email"
+                type="email"
+                autoComplete="email"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                {...passwordForm.register('email')}
+              />
+              {passwordForm.formState.errors.email && (
+                <p className="mt-1 text-xs text-rose-600">{passwordForm.formState.errors.email.message}</p>
+              )}
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between">
+                <label htmlFor="pwd-input" className="block text-sm font-medium text-slate-700">
+                  Password
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForgotMode('REQUEST');
+                    setError(null);
+                  }}
+                  className="text-xs font-semibold text-indigo-600 hover:underline"
+                >
+                  Forgot password?
+                </button>
+              </div>
+              <div className="relative mt-1">
+                <input
+                  id="pwd-input"
+                  type={showPwd ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 pr-10 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  {...passwordForm.register('password')}
+                />
+                <button
+                  type="button"
+                  aria-label={showPwd ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowPwd((v) => !v)}
+                  className="absolute inset-y-0 right-2.5 flex items-center text-slate-500 hover:text-slate-700"
+                >
+                  {showPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+              {passwordForm.formState.errors.password && (
+                <p className="mt-1 text-xs text-rose-600">
+                  {passwordForm.formState.errors.password.message}
+                </p>
+              )}
+            </div>
+
+            <Button type="submit" className="w-full" disabled={passwordForm.formState.isSubmitting}>
+              <Lock className="h-4 w-4" aria-hidden="true" />
+              {passwordForm.formState.isSubmitting ? 'Signing in...' : 'Sign In with Password'}
+            </Button>
+          </form>
+        ) : step === 'EMAIL' ? (
+          <form key="login-email-form" onSubmit={onStartOtpLogin} className="mt-5 space-y-4">
             <div>
               <label htmlFor="login-email" className="block text-sm font-medium text-slate-700">
                 Email address
@@ -151,6 +403,13 @@ export default function LoginPage() {
             </div>
           </form>
         )}
+
+        <p className="mt-5 text-center text-xs text-slate-600">
+          New student?{' '}
+          <Link href="/signup" className="font-semibold text-indigo-600 hover:underline">
+            Create an account
+          </Link>
+        </p>
       </Card>
     </div>
   );

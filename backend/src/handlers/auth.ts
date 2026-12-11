@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 import { authenticateRequest } from '../auth/authMiddleware.js';
 import { createCognitoJwtVerifier, type JwtVerifier } from '../auth/jwtVerifier.js';
@@ -14,10 +15,14 @@ import { jsonSuccess } from '../shared/response.js';
 const authIpLimiter = new InMemoryRateLimiter(20, 60_000);
 import {
   confirmOtpSchema,
+  forgotPasswordSchema,
+  loginPasswordSchema,
   loginStartSchema,
   loginVerifySchema,
   refreshSchema,
   resendOtpSchema,
+  resetPasswordSchema,
+  setPasswordSchema,
   signupSchema
 } from '../validation/authSchemas.js';
 import { parseJsonBody, withHttpErrorBoundary } from './httpUtils.js';
@@ -45,7 +50,8 @@ export function createAuthHandler(deps: AuthHandlerDeps) {
         const input = signupSchema.parse(parseJsonBody(event));
         const { userSub, userConfirmed } = await deps.cognitoAuthService.signup(
           input.email,
-          input.fullName
+          input.fullName,
+          input.password
         );
         const profile = await deps.userRepo.createUser(
           {
@@ -94,6 +100,52 @@ export function createAuthHandler(deps: AuthHandlerDeps) {
           input.otp
         );
         return jsonSuccess(tokens, { requestId }, 200, origin, env.ALLOWED_WEB_ORIGINS);
+      }
+
+      if (method === 'POST' && path.endsWith('/auth/login/password')) {
+        const input = loginPasswordSchema.parse(parseJsonBody(event));
+        const tokens = await deps.cognitoAuthService.loginWithPassword(
+          input.email,
+          input.password
+        );
+        return jsonSuccess(tokens, { requestId }, 200, origin, env.ALLOWED_WEB_ORIGINS);
+      }
+
+      if (method === 'POST' && path.endsWith('/auth/password/forgot')) {
+        const input = forgotPasswordSchema.parse(parseJsonBody(event));
+        const result = await deps.cognitoAuthService.forgotPassword(input.email);
+        return jsonSuccess(result, { requestId }, 200, origin, env.ALLOWED_WEB_ORIGINS);
+      }
+
+      if (method === 'POST' && path.endsWith('/auth/password/reset')) {
+        const input = resetPasswordSchema.parse(parseJsonBody(event));
+        const result = await deps.cognitoAuthService.confirmForgotPassword(
+          input.email,
+          input.otp,
+          input.newPassword
+        );
+        return jsonSuccess(result, { requestId }, 200, origin, env.ALLOWED_WEB_ORIGINS);
+      }
+
+      if (method === 'POST' && path.endsWith('/auth/password/set')) {
+        const actor = await authenticateRequest(event, deps.jwtVerifier, deps.userRepo);
+        const input = setPasswordSchema.parse(parseJsonBody(event));
+        const result = await deps.cognitoAuthService.setUserPassword(
+          actor.email,
+          input.newPassword
+        );
+        await deps.auditRepo.recordEvent({
+          eventId: randomUUID(),
+          actorUserId: actor.userId,
+          actorRole: actor.role,
+          action: 'USER_PASSWORD_UPDATED',
+          entityType: 'USER',
+          entityId: actor.userId,
+          timestamp: new Date().toISOString(),
+          requestId,
+          outcome: 'SUCCESS'
+        });
+        return jsonSuccess(result, { requestId }, 200, origin, env.ALLOWED_WEB_ORIGINS);
       }
 
       if (method === 'POST' && path.endsWith('/auth/refresh')) {

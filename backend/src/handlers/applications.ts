@@ -5,6 +5,7 @@ import { authenticateRequest } from '../auth/authMiddleware.js';
 import { createCognitoJwtVerifier, type JwtVerifier } from '../auth/jwtVerifier.js';
 import { assertPermission, assertRecruiterDriveAccess } from '../auth/rbac.js';
 import { ApplicationRepository } from '../repositories/applicationRepository.js';
+import { ChatRepository } from '../repositories/chatRepository.js';
 import { DashboardRepository } from '../repositories/dashboardRepository.js';
 import { DocumentRepository } from '../repositories/documentRepository.js';
 import { getDynamoDocClient } from '../repositories/dynamoClient.js';
@@ -22,17 +23,21 @@ import { jsonSuccess } from '../shared/response.js';
 import { paginationQuerySchema } from '../validation/authSchemas.js';
 import {
   applyDriveSchema,
+  createChatMessageSchema,
   createRoundSchema,
   issueOfferSchema,
   updateApplicationStatusSchema,
   updateRoundSchema
 } from '../validation/driveSchemas.js';
+import type { ChatConversation } from '../types/domain.js';
 import { parseJsonBody, withHttpErrorBoundary } from './httpUtils.js';
 
 export interface ApplicationsHandlerDeps {
   userRepo: Pick<UserRepository, 'getUserById'>;
-  driveRepo: Pick<DriveRepository, 'getDriveById'>;
+  driveRepo: Pick<DriveRepository, 'getDriveById'> &
+    Partial<Pick<DriveRepository, 'listDrivesByRecruiter'>>;
   docRepo?: Pick<DocumentRepository, 'linkRelatedEntity'>;
+  chatRepo?: Pick<ChatRepository, 'sendMessage' | 'listMessages' | 'getLatestMessage'>;
   applicationRepo: Pick<
     ApplicationRepository,
     | 'createApplication'
@@ -453,6 +458,177 @@ export function createApplicationsHandler(deps: ApplicationsHandlerDeps) {
         return jsonSuccess(offer, { requestId }, 200, origin, env.ALLOWED_WEB_ORIGINS);
       }
 
+      if (method === 'GET' && path.endsWith('/chat/conversations')) {
+        assertPermission(actor, 'application:read');
+        if (actor.role !== 'STUDENT' && actor.role !== 'RECRUITER') {
+          throw new ForbiddenError('Chat is only available between students and recruiters.');
+        }
+        if (!deps.chatRepo) {
+          throw new NotFoundError('Chat service is unavailable.');
+        }
+
+        const conversations: ChatConversation[] = [];
+        if (actor.role === 'STUDENT') {
+          const apps = await deps.applicationRepo.listApplicationsByStudent(actor.userId, { limit: 50 });
+          const uniqueDriveIds = [...new Set(apps.items.map((a) => a.driveId))];
+          const drives = await Promise.all(
+            uniqueDriveIds.map(async (id) => [id, await deps.driveRepo.getDriveById(id)] as const)
+          );
+          const driveMap = new Map(drives);
+
+          for (const app of apps.items) {
+            const drive = driveMap.get(app.driveId);
+            if (!drive) continue;
+            const lastMessage = await deps.chatRepo.getLatestMessage(app.applicationId);
+            conversations.push({
+              applicationId: app.applicationId,
+              driveId: app.driveId,
+              companyName: drive.companyName,
+              roleTitle: drive.roleTitle,
+              studentId: app.studentId,
+              studentName: app.studentName,
+              studentEmail: app.studentEmail,
+              applicationStatus: app.status,
+              assignedRecruiterIds: drive.assignedRecruiterIds,
+              ...(lastMessage ? { lastMessage } : {}),
+              updatedAt: lastMessage?.createdAt ?? app.updatedAt
+            });
+          }
+        } else {
+          const drivesRes = deps.driveRepo.listDrivesByRecruiter
+            ? await deps.driveRepo.listDrivesByRecruiter(actor.userId, { limit: 50 })
+            : { items: [] };
+          for (const drive of drivesRes.items) {
+            const appsRes = await deps.applicationRepo.listApplicationsByDrive(drive.driveId, {
+              limit: 50
+            });
+            for (const app of appsRes.items) {
+              const lastMessage = await deps.chatRepo.getLatestMessage(app.applicationId);
+              conversations.push({
+                applicationId: app.applicationId,
+                driveId: app.driveId,
+                companyName: drive.companyName,
+                roleTitle: drive.roleTitle,
+                studentId: app.studentId,
+                studentName: app.studentName,
+                studentEmail: app.studentEmail,
+                applicationStatus: app.status,
+                assignedRecruiterIds: drive.assignedRecruiterIds,
+                ...(lastMessage ? { lastMessage } : {}),
+                updatedAt: lastMessage?.createdAt ?? app.updatedAt
+              });
+            }
+          }
+        }
+
+        conversations.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        return jsonSuccess(conversations, { requestId }, 200, origin, env.ALLOWED_WEB_ORIGINS);
+      }
+
+      if (
+        applicationId &&
+        method === 'GET' &&
+        path.endsWith(`/applications/${applicationId}/messages`)
+      ) {
+        assertPermission(actor, 'application:read');
+        const app = await deps.applicationRepo.getApplicationById(applicationId);
+        if (!app) {
+          throw new NotFoundError('Application not found.');
+        }
+        const drive = await deps.driveRepo.getDriveById(app.driveId);
+        if (!drive) {
+          throw new NotFoundError('Placement drive not found.');
+        }
+        if (!deps.chatRepo) {
+          throw new NotFoundError('Chat service is unavailable.');
+        }
+        const isOwningStudent = actor.role === 'STUDENT' && app.studentId === actor.userId;
+        const isAssignedRecruiter =
+          actor.role === 'RECRUITER' && drive.assignedRecruiterIds.includes(actor.userId);
+        if (!isOwningStudent && !isAssignedRecruiter) {
+          throw new ForbiddenError(
+            'Chat is restricted to the applicant student and assigned recruiters for this drive.'
+          );
+        }
+        const messages = await deps.chatRepo.listMessages(applicationId);
+        return jsonSuccess(messages, { requestId }, 200, origin, env.ALLOWED_WEB_ORIGINS);
+      }
+
+      if (
+        applicationId &&
+        method === 'POST' &&
+        path.endsWith(`/applications/${applicationId}/messages`)
+      ) {
+        assertPermission(actor, 'application:read');
+        if (actor.role !== 'STUDENT' && actor.role !== 'RECRUITER') {
+          throw new ForbiddenError('Only students and recruiters can exchange application messages.');
+        }
+        const app = await deps.applicationRepo.getApplicationById(applicationId);
+        if (!app) {
+          throw new NotFoundError('Application not found.');
+        }
+        const drive = await deps.driveRepo.getDriveById(app.driveId);
+        if (!drive) {
+          throw new NotFoundError('Placement drive not found.');
+        }
+        const isOwningStudent = actor.role === 'STUDENT' && app.studentId === actor.userId;
+        const isAssignedRecruiter =
+          actor.role === 'RECRUITER' && drive.assignedRecruiterIds.includes(actor.userId);
+        if (!isOwningStudent && !isAssignedRecruiter) {
+          throw new ForbiddenError(
+            'Chat is restricted to the applicant student and assigned recruiters for this drive.'
+          );
+        }
+        if (!deps.chatRepo) {
+          throw new NotFoundError('Chat service is unavailable.');
+        }
+
+        const input = createChatMessageSchema.parse(parseJsonBody(event));
+        const senderProfile = await deps.userRepo.getUserById(actor.userId);
+        const senderName = senderProfile?.fullName ?? (actor.role === 'STUDENT' ? app.studentName : 'Recruiter');
+
+        const message = await deps.chatRepo.sendMessage({
+          applicationId,
+          driveId: app.driveId,
+          senderUserId: actor.userId,
+          senderName,
+          senderRole: actor.role,
+          body: input.body
+        });
+
+        const recipientIds =
+          actor.role === 'STUDENT' ? drive.assignedRecruiterIds : [app.studentId];
+
+        await deps.realtimeService.publishToUsers([actor.userId, ...recipientIds], {
+          type: 'CHAT_MESSAGE',
+          applicationId,
+          driveId: app.driveId,
+          message
+        });
+
+        await Promise.all(
+          recipientIds.map(async (recipientId) => {
+            const recipientProfile =
+              recipientId === app.studentId
+                ? { email: app.studentEmail }
+                : await deps.userRepo.getUserById(recipientId);
+            if (!recipientProfile?.email) return;
+            await deps.notificationService.notifyUser({
+              userId: recipientId,
+              email: recipientProfile.email,
+              type: 'CHAT_MESSAGE',
+              title: `New message from ${senderName} (${drive.companyName})`,
+              message: input.body.slice(0, 140),
+              entityType: 'APPLICATION',
+              entityId: applicationId,
+              sendEmail: false
+            });
+          })
+        );
+
+        return jsonSuccess(message, { requestId }, 201, origin, env.ALLOWED_WEB_ORIGINS);
+      }
+
       throw new NotFoundError('Route not found.');
     });
   };
@@ -475,6 +651,7 @@ export async function handler(
       userRepo: new UserRepository(docClient, env.DYNAMODB_TABLE_NAME),
       driveRepo: new DriveRepository(docClient, env.DYNAMODB_TABLE_NAME),
       docRepo: new DocumentRepository(docClient, env.DYNAMODB_TABLE_NAME),
+      chatRepo: new ChatRepository(docClient, env.DYNAMODB_TABLE_NAME),
       applicationRepo: new ApplicationRepository(docClient, env.DYNAMODB_TABLE_NAME),
       notificationService: new NotificationService(
         new NotificationRepository(docClient, env.DYNAMODB_TABLE_NAME),

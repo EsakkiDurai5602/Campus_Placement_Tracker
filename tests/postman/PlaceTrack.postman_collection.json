@@ -12,6 +12,7 @@
     { "key": "studentEmail", "value": "esakkidurai5600@gmail.com" },
     { "key": "loginSession", "value": "" },
     { "key": "otp", "value": "" },
+    { "key": "loginPassword", "value": "" },
     { "key": "refreshToken", "value": "" },
     { "key": "studentToken", "value": "" },
     { "key": "recruiterToken", "value": "" },
@@ -239,6 +240,72 @@
             "method": "GET",
             "header": [],
             "url": "{{baseUrl}}/auth/me"
+          }
+        },
+        {
+          "name": "Login With Password (POST /auth/login/password)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const d = pm.response.json().data;",
+                  "  pm.collectionVariables.set('studentToken', d.idToken);",
+                  "  if (d.refreshToken) { pm.collectionVariables.set('refreshToken', d.refreshToken); }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{studentEmail}}\",\n  \"password\": \"{{loginPassword}}\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/login/password"
+          }
+        },
+        {
+          "name": "Set Login Password (POST /auth/password/set)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"newPassword\": \"{{loginPassword}}\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/password/set"
+          }
+        },
+        {
+          "name": "Forgot Password OTP (POST /auth/password/forgot)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{studentEmail}}\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/password/forgot"
+          }
+        },
+        {
+          "name": "Reset Password With OTP (POST /auth/password/reset)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{studentEmail}}\",\n  \"otp\": \"{{otp}}\",\n  \"newPassword\": \"{{loginPassword}}\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/password/reset"
           }
         }
       ]
@@ -672,6 +739,37 @@
             "method": "GET",
             "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
             "url": "{{baseUrl}}/applications/{{applicationId}}/offer"
+          }
+        },
+        {
+          "name": "List Eligible Chat Threads (GET /chat/conversations)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{studentToken}}" }],
+            "url": "{{baseUrl}}/chat/conversations"
+          }
+        },
+        {
+          "name": "Student Sends Chat Message to Recruiter (POST /applications/:applicationId/messages)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{studentToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"body\": \"Hello, looking forward to the interview process!\"\n}"
+            },
+            "url": "{{baseUrl}}/applications/{{applicationId}}/messages"
+          }
+        },
+        {
+          "name": "Recruiter Reads Chat Messages (GET /applications/:applicationId/messages)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{recruiterToken}}" }],
+            "url": "{{baseUrl}}/applications/{{applicationId}}/messages"
           }
         }
       ]

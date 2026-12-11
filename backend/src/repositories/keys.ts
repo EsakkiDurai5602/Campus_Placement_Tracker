@@ -119,5 +119,9 @@ export const Keys = {
     SK: `AUDIT#${timestamp}#${eventId}`,
     GSI3PK: 'AUDIT#ALL',
     GSI3SK: `${timestamp}#${eventId}`
+  }),
+  chatMessage: (applicationId: string, createdAt: string, messageId: string) => ({
+    PK: `APPLICATION#${applicationId}`,
+    SK: `CHAT#${createdAt}#${messageId}`
   })
 } as const;

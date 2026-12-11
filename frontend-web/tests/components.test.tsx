@@ -31,7 +31,7 @@ describe('PlaceTrack Web UI Components', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
-  it('renders LoginPage Email OTP form and validates empty email submit', async () => {
+  it('renders password login by default and validates the Email OTP form', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue({
@@ -49,6 +49,8 @@ describe('PlaceTrack Web UI Components', () => {
     );
 
     expect(screen.getByRole('heading', { name: 'Sign in to PlaceTrack' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Email OTP Login' }));
     fireEvent.click(screen.getByRole('button', { name: 'Send Email OTP' }));
     expect(await screen.findByText('Enter a valid email address.')).toBeInTheDocument();
     vi.unstubAllGlobals();
@@ -74,6 +76,9 @@ describe('PlaceTrack Web UI Components', () => {
     fireEvent.input(screen.getByLabelText('Full Name'), { target: { value: 'Esakki Durai' } });
     fireEvent.input(screen.getByLabelText('Email'), {
       target: { value: 'esakkidurai5600@gmail.com' }
+    });
+    fireEvent.input(screen.getByLabelText('Password (8+ chars, uppercase, lowercase, number)'), {
+      target: { value: 'ValidPass123' }
     });
     fireEvent.input(screen.getByLabelText('Dept'), { target: { value: 'CSE' } });
     fireEvent.click(screen.getByRole('button', { name: 'Register & Send OTP' }));

@@ -1,8 +1,17 @@
 import { z } from 'zod';
 
+export const passwordValueSchema = z
+  .string()
+  .min(8, 'Password must be at least 8 characters.')
+  .max(128)
+  .regex(/[a-z]/, 'Include at least one lowercase letter.')
+  .regex(/[A-Z]/, 'Include at least one uppercase letter.')
+  .regex(/\d/, 'Include at least one number.');
+
 export const signupFormSchema = z.object({
   email: z.string().trim().email('Enter a valid email address.'),
   fullName: z.string().trim().min(2, 'Full name is required.').max(120),
+  password: passwordValueSchema,
   department: z.string().trim().min(2, 'Department is required.').max(40),
   graduationYear: z.coerce.number().int().min(2020).max(2035),
   cgpa: z.coerce.number().min(0).max(10)
@@ -14,6 +23,11 @@ export const otpFormSchema = z.object({
 
 export const loginEmailSchema = z.object({
   email: z.string().trim().email('Enter a valid email address.')
+});
+
+export const loginPasswordSchema = z.object({
+  email: z.string().trim().email('Enter a valid email address.'),
+  password: z.string().min(1, 'Password is required.').max(128)
 });
 
 export const createDriveFormSchema = z.object({

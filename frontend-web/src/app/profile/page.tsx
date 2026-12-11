@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useMutation } from '@tanstack/react-query';
-import { Briefcase, Mail, Save, ShieldCheck, User as UserIcon, Users } from 'lucide-react';
+import { Briefcase, Lock, Mail, Save, ShieldCheck, User as UserIcon, Users } from 'lucide-react';
 import { apiRequest, ApiClientError } from '@/lib/api/client';
 import { useAuth } from '@/features/auth/AuthContext';
 import { RoleGuard } from '@/components/RoleGuard';
@@ -16,6 +16,9 @@ export default function ProfilePage() {
   const [department, setDepartment] = useState('');
   const [cgpa, setCgpa] = useState('');
   const [companyName, setCompanyName] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [pwdMsg, setPwdMsg] = useState<string | null>(null);
+  const [pwdErr, setPwdErr] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,6 +50,24 @@ export default function ProfilePage() {
     onError: (err) => {
       setSavedMsg(null);
       setError(err instanceof ApiClientError ? err.message : 'Unable to update profile.');
+    }
+  });
+
+  const updatePwdMutation = useMutation({
+    mutationFn: () =>
+      apiRequest('/auth/password/set', {
+        method: 'POST',
+        token: idToken,
+        body: { newPassword }
+      }),
+    onSuccess: () => {
+      setNewPassword('');
+      setPwdErr(null);
+      setPwdMsg('Login password saved! You can sign in using Password or Email OTP.');
+    },
+    onError: (err) => {
+      setPwdMsg(null);
+      setPwdErr(err instanceof ApiClientError ? err.message : 'Unable to save password.');
     }
   });
 
@@ -169,6 +190,51 @@ export default function ProfilePage() {
             <Button type="submit" disabled={updateMutation.isPending}>
               <Save className="h-4 w-4" aria-hidden="true" />
               {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+            </Button>
+          </form>
+        </Card>
+
+        <Card>
+          <div className="flex items-center gap-2">
+            <Lock className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+            <h2 className="text-base font-bold text-slate-900">Set / Update Login Password</h2>
+          </div>
+          <p className="mt-1 text-xs text-slate-600">
+            Configure a password so you can sign in with either Password or Email OTP.
+          </p>
+
+          {pwdErr && <div className="mt-3"><ErrorBanner message={pwdErr} /></div>}
+          {pwdMsg && (
+            <p className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm font-medium text-emerald-800">
+              {pwdMsg}
+            </p>
+          )}
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setPwdErr(null);
+              updatePwdMutation.mutate();
+            }}
+            className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"
+          >
+            <div className="flex-1">
+              <label htmlFor="prof-new-pwd" className="block text-xs font-semibold text-slate-700">
+                New Password (8+ chars, uppercase, lowercase, number)
+              </label>
+              <input
+                id="prof-new-pwd"
+                type="password"
+                minLength={8}
+                required
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <Button type="submit" disabled={updatePwdMutation.isPending}>
+              <Lock className="h-4 w-4" aria-hidden="true" />
+              {updatePwdMutation.isPending ? 'Saving...' : 'Save Password'}
             </Button>
           </form>
         </Card>

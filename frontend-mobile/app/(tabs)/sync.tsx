@@ -14,6 +14,8 @@ export default function SyncAndAccountScreen() {
   const [outbox, setOutbox] = useState<OutboxCommand[]>([]);
   const [editing, setEditing] = useState(false);
   const [fullName, setFullName] = useState(user?.fullName ?? '');
+  const [newPassword, setNewPassword] = useState('');
+  const [pwdOpen, setPwdOpen] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -49,6 +51,26 @@ export default function SyncAndAccountScreen() {
       setStatusMsg('Profile updated.');
     } catch (err) {
       setStatusMsg(err instanceof MobileApiError ? err.message : 'Unable to update profile.');
+    }
+  };
+
+  const handleSetPassword = async () => {
+    if (!idToken || newPassword.length < 8) {
+      setStatusMsg('Password must be 8+ chars with upper, lower, and number.');
+      return;
+    }
+    setStatusMsg(null);
+    try {
+      await mobileApiRequest('/auth/password/set', {
+        method: 'POST',
+        token: idToken,
+        body: { newPassword }
+      });
+      setNewPassword('');
+      setPwdOpen(false);
+      setStatusMsg('Login password saved! You can now sign in with Password.');
+    } catch (err) {
+      setStatusMsg(err instanceof MobileApiError ? err.message : 'Unable to save password.');
     }
   };
 
@@ -140,16 +162,53 @@ export default function SyncAndAccountScreen() {
           <Ionicons name="notifications-outline" size={18} color="#4f46e5" />
           <Text style={styles.quickLinkText}>Notifications</Text>
         </Pressable>
+        {(user?.role === 'STUDENT' || user?.role === 'RECRUITER') && (
+          <Pressable
+            style={({ pressed }) => [styles.quickLinkCard, pressed && styles.pressed]}
+            onPress={() => router.push('/chat')}
+          >
+            <Ionicons name="chatbubbles-outline" size={18} color="#4f46e5" />
+            <Text style={styles.quickLinkText}>Messages</Text>
+          </Pressable>
+        )}
         {(user?.role === 'STUDENT' || user?.role === 'TPO') && (
           <Pressable
             style={({ pressed }) => [styles.quickLinkCard, pressed && styles.pressed]}
             onPress={() => router.push('/(tabs)/payments')}
           >
             <Ionicons name="card-outline" size={18} color="#4f46e5" />
-            <Text style={styles.quickLinkText}>Subscriptions</Text>
+            <Text style={styles.quickLinkText}>Plans</Text>
           </Pressable>
         )}
       </View>
+
+      {isOnline && (
+        <View style={styles.pwdCard}>
+          <Pressable
+            style={styles.pwdToggle}
+            onPress={() => setPwdOpen((v) => !v)}
+          >
+            <Ionicons name="lock-closed-outline" size={16} color="#4f46e5" />
+            <Text style={styles.pwdToggleText}>Set / Update Login Password</Text>
+            <Ionicons name={pwdOpen ? 'chevron-up' : 'chevron-down'} size={16} color="#64748b" />
+          </Pressable>
+          {pwdOpen && (
+            <View style={styles.editWrap}>
+              <TextInput
+                style={styles.input}
+                value={newPassword}
+                onChangeText={setNewPassword}
+                secureTextEntry
+                autoCapitalize="none"
+                placeholder="New password (8+ chars, A-z + 0-9)"
+              />
+              <Pressable style={styles.saveBtn} onPress={() => void handleSetPassword()}>
+                <Text style={styles.btnText}>Save</Text>
+              </Pressable>
+            </View>
+          )}
+        </View>
+      )}
 
       <View style={styles.sectionHeader}>
         <Ionicons name="server-outline" size={16} color="#334155" />
@@ -307,5 +366,15 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingVertical: 11
   },
-  quickLinkText: { fontSize: 13, fontWeight: '700', color: '#1e293b' }
+  quickLinkText: { fontSize: 13, fontWeight: '700', color: '#1e293b' },
+  pwdCard: {
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 14
+  },
+  pwdToggle: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  pwdToggleText: { flex: 1, fontSize: 13, fontWeight: '700', color: '#0f172a' }
 });

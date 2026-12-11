@@ -12,6 +12,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquare,
   ShieldCheck,
   User as UserIcon,
   Users,
@@ -46,12 +47,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (user.role === 'RECRUITER') {
       return [
         { href: '/recruiter', label: 'Assigned Drives', icon: <Briefcase className="h-4 w-4" /> },
+        { href: '/messages', label: 'Messages', icon: <MessageSquare className="h-4 w-4" /> },
         { href: '/notifications', label: 'Notifications', icon: <Bell className="h-4 w-4" /> }
       ];
     }
     return [
       { href: '/student', label: 'Drives', icon: <Briefcase className="h-4 w-4" /> },
       { href: '/student/applications', label: 'My Applications', icon: <FileText className="h-4 w-4" /> },
+      { href: '/messages', label: 'Messages', icon: <MessageSquare className="h-4 w-4" /> },
       { href: '/student/payments', label: 'Plans & Payments', icon: <CreditCard className="h-4 w-4" /> },
       { href: '/notifications', label: 'Notifications', icon: <Bell className="h-4 w-4" /> }
     ];

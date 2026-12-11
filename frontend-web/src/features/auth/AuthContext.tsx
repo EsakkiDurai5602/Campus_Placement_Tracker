@@ -81,6 +81,7 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
         void queryClient.invalidateQueries({ queryKey: ['notifications'] });
         void queryClient.invalidateQueries({ queryKey: ['drives'] });
         void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+        void queryClient.invalidateQueries({ queryKey: ['chat'] });
       },
       setWsConnected
     );

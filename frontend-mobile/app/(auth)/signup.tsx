@@ -21,6 +21,7 @@ export default function MobileSignupScreen() {
   const { user, loading } = useMobileAuth();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [department, setDepartment] = useState('CSE');
   const [cgpa, setCgpa] = useState('8.0');
   const [otpStep, setOtpStep] = useState(false);
@@ -53,6 +54,7 @@ export default function MobileSignupScreen() {
         body: {
           fullName: fullName.trim(),
           email: email.trim().toLowerCase(),
+          ...(password ? { password } : {}),
           department: department.trim(),
           graduationYear: 2027,
           cgpa: Number(cgpa)
@@ -148,6 +150,20 @@ export default function MobileSignupScreen() {
                     keyboardType="email-address"
                     value={email}
                     onChangeText={setEmail}
+                  />
+                </View>
+
+                <Text style={styles.label}>Password (8+ chars, uppercase, lowercase, number)</Text>
+                <View style={styles.inputRow}>
+                  <Ionicons name="lock-closed-outline" size={18} color="#64748b" />
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Set login password"
+                    placeholderTextColor="#94a3b8"
+                    secureTextEntry
+                    autoCapitalize="none"
+                    value={password}
+                    onChangeText={setPassword}
                   />
                 </View>
 

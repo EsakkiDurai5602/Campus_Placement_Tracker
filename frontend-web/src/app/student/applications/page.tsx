@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FileDown,
   FileText,
+  MessageSquare,
   Video
 } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -234,6 +235,13 @@ export default function StudentApplicationsPage() {
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
+                      <Link
+                        href={`/messages?applicationId=${app.applicationId}`}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                        Chat with Recruiter
+                      </Link>
                       {app.resumeDocId && (
                         <Button
                           variant="secondary"

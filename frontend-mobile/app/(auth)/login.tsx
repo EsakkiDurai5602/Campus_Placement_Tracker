@@ -16,10 +16,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMobileAuth } from '../../src/auth/MobileAuthContext';
 import { mobileApiRequest, MobileApiError } from '../../src/services/apiClient';
 
+type AuthMethod = 'PASSWORD' | 'OTP';
+
 export default function MobileLoginScreen() {
   const router = useRouter();
   const { user, loading, signInWithTokens } = useMobileAuth();
+  const [method, setMethod] = useState<AuthMethod>('PASSWORD');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [session, setSession] = useState<string | null>(null);
   const [otp, setOtp] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +46,31 @@ export default function MobileLoginScreen() {
     );
   }
 
-  const handleStart = async () => {
+  const handlePasswordLogin = async () => {
+    if (!email.trim() || !password) {
+      setError('Enter your email address and password.');
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await mobileApiRequest<{ idToken: string; refreshToken?: string }>(
+        '/auth/login/password',
+        {
+          method: 'POST',
+          body: { email: email.trim().toLowerCase(), password }
+        }
+      );
+      await signInWithTokens(res.data);
+      router.replace('/(tabs)/drives');
+    } catch (err) {
+      setError(err instanceof MobileApiError ? err.message : 'Invalid email or password.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStartOtp = async () => {
     if (!email.trim()) {
       setError('Enter your registered email address.');
       return;
@@ -62,7 +91,7 @@ export default function MobileLoginScreen() {
     }
   };
 
-  const handleVerify = async () => {
+  const handleVerifyOtp = async () => {
     if (!session) return;
     setError(null);
     setBusy(true);
@@ -116,13 +145,51 @@ export default function MobileLoginScreen() {
           </View>
 
           <View style={styles.card}>
+            <View style={styles.authMethodRow}>
+              <Pressable
+                style={[styles.authMethodBtn, method === 'PASSWORD' && styles.authMethodBtnActive]}
+                onPress={() => {
+                  setMethod('PASSWORD');
+                  setError(null);
+                }}
+              >
+                <Text
+                  style={[
+                    styles.authMethodText,
+                    method === 'PASSWORD' && styles.authMethodTextActive
+                  ]}
+                >
+                  Password
+                </Text>
+              </Pressable>
+              <Pressable
+                style={[styles.authMethodBtn, method === 'OTP' && styles.authMethodBtnActive]}
+                onPress={() => {
+                  setMethod('OTP');
+                  setError(null);
+                }}
+              >
+                <Text
+                  style={[styles.authMethodText, method === 'OTP' && styles.authMethodTextActive]}
+                >
+                  Email OTP
+                </Text>
+              </Pressable>
+            </View>
+
             <Text style={styles.cardTitle}>
-              {session ? 'Enter Verification Code' : 'Sign in with Email OTP'}
+              {method === 'PASSWORD'
+                ? 'Sign in with Password'
+                : session
+                ? 'Enter Verification Code'
+                : 'Sign in with Email OTP'}
             </Text>
             <Text style={styles.sub}>
-              {session
+              {method === 'PASSWORD'
+                ? 'Enter your PlaceTrack email and password.'
+                : session
                 ? `Enter the 6–8 digit OTP sent to ${email.trim().toLowerCase()}`
-                : 'Passwordless Amazon Cognito sign-in shared across Web and Android.'}
+                : 'Passwordless Amazon Cognito OTP sign-in shared across Web and Android.'}
             </Text>
 
             {error && (
@@ -132,7 +199,59 @@ export default function MobileLoginScreen() {
               </View>
             )}
 
-            {!session ? (
+            {method === 'PASSWORD' ? (
+              <>
+                <Text style={styles.label}>Email address</Text>
+                <View style={styles.inputRow}>
+                  <Ionicons name="mail-outline" size={18} color="#64748b" />
+                  <TextInput
+                    style={styles.input}
+                    placeholder="student@campus.edu"
+                    placeholderTextColor="#94a3b8"
+                    autoCapitalize="none"
+                    keyboardType="email-address"
+                    value={email}
+                    onChangeText={setEmail}
+                  />
+                </View>
+
+                <Text style={styles.label}>Password</Text>
+                <View style={styles.inputRow}>
+                  <Ionicons name="lock-closed-outline" size={18} color="#64748b" />
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Your password"
+                    placeholderTextColor="#94a3b8"
+                    secureTextEntry={!showPassword}
+                    autoCapitalize="none"
+                    value={password}
+                    onChangeText={setPassword}
+                  />
+                  <Pressable onPress={() => setShowPassword((v) => !v)} hitSlop={8}>
+                    <Ionicons
+                      name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                      size={18}
+                      color="#64748b"
+                    />
+                  </Pressable>
+                </View>
+
+                <Pressable
+                  style={({ pressed }) => [styles.btn, pressed && styles.btnPressed]}
+                  onPress={() => void handlePasswordLogin()}
+                  disabled={busy}
+                >
+                  {busy ? (
+                    <ActivityIndicator color="#ffffff" size="small" />
+                  ) : (
+                    <>
+                      <Ionicons name="lock-closed-outline" size={18} color="#ffffff" />
+                      <Text style={styles.btnText}>Sign In with Password</Text>
+                    </>
+                  )}
+                </Pressable>
+              </>
+            ) : !session ? (
               <>
                 <Text style={styles.label}>Email address</Text>
                 <View style={styles.inputRow}>
@@ -150,7 +269,7 @@ export default function MobileLoginScreen() {
 
                 <Pressable
                   style={({ pressed }) => [styles.btn, pressed && styles.btnPressed]}
-                  onPress={handleStart}
+                  onPress={() => void handleStartOtp()}
                   disabled={busy}
                 >
                   {busy ? (
@@ -191,7 +310,7 @@ export default function MobileLoginScreen() {
                   </Pressable>
                   <Pressable
                     style={({ pressed }) => [styles.btn, styles.flex, pressed && styles.btnPressed]}
-                    onPress={handleVerify}
+                    onPress={() => void handleVerifyOtp()}
                     disabled={busy}
                   >
                     {busy ? (
@@ -272,6 +391,22 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     elevation: 2
   },
+  authMethodRow: {
+    flexDirection: 'row',
+    backgroundColor: '#f1f5f9',
+    borderRadius: 10,
+    padding: 3,
+    marginBottom: 14
+  },
+  authMethodBtn: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: 8,
+    alignItems: 'center'
+  },
+  authMethodBtnActive: { backgroundColor: '#ffffff', elevation: 1 },
+  authMethodText: { fontSize: 12, fontWeight: '700', color: '#64748b' },
+  authMethodTextActive: { color: '#4338ca' },
   cardTitle: { fontSize: 18, fontWeight: '700', color: '#0f172a' },
   sub: { fontSize: 13, color: '#64748b', marginTop: 4, marginBottom: 18, lineHeight: 18 },
   errorBox: {

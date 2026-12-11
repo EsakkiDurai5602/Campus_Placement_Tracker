@@ -358,6 +358,21 @@ export default function MobileApplicationsScreen() {
                     </Pressable>
                   )}
 
+                  {!isPending && (user?.role === 'STUDENT' || user?.role === 'RECRUITER') && (
+                    <Pressable
+                      style={styles.resumeBtn}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/chat/[applicationId]',
+                          params: { applicationId: item.applicationId, title: primaryTitle }
+                        })
+                      }
+                    >
+                      <Ionicons name="chatbubbles-outline" size={13} color="#4338ca" />
+                      <Text style={styles.resumeBtnText}>Chat</Text>
+                    </Pressable>
+                  )}
+
                   {!isStaff && WITHDRAWABLE_STATUSES.has(item.status) && !isPending && (
                     <Pressable
                       style={styles.dangerBtn}

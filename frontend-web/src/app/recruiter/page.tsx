@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Award,
@@ -8,6 +9,7 @@ import {
   CalendarClock,
   CheckCircle2,
   FileDown,
+  MessageSquare,
   Video
 } from 'lucide-react';
 import { apiRequest, ApiClientError } from '@/lib/api/client';
@@ -353,6 +355,13 @@ export default function RecruiterDashboardPage() {
                           </div>
 
                           <div className="flex flex-wrap gap-1.5">
+                            <Link
+                              href={`/messages?applicationId=${app.applicationId}`}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                            >
+                              <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                              Chat
+                            </Link>
                             {app.resumeDocId && (
                               <Button
                                 variant="secondary"
