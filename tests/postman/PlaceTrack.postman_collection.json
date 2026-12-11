@@ -280,7 +280,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"newPassword\": \"{{loginPassword}}\"\n}"
+              "raw": "{\n  \"resetToken\": \"{{resetToken}}\",\n  \"newPassword\": \"{{loginPassword}}\"\n}"
             },
             "url": "{{baseUrl}}/auth/password/set"
           }

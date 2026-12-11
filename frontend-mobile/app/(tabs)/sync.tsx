@@ -15,6 +15,13 @@ export default function SyncAndAccountScreen() {
   const [editing, setEditing] = useState(false);
   const [fullName, setFullName] = useState(user?.fullName ?? '');
   const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordOtp, setPasswordOtp] = useState('');
+  const [passwordResetToken, setPasswordResetToken] = useState('');
+  const [passwordStep, setPasswordStep] = useState<'REQUEST_OTP' | 'VERIFY_OTP' | 'SET_PASSWORD'>(
+    'REQUEST_OTP'
+  );
+  const [passwordBusy, setPasswordBusy] = useState(false);
   const [pwdOpen, setPwdOpen] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -54,24 +61,102 @@ export default function SyncAndAccountScreen() {
     }
   };
 
-  const handleSetPassword = async () => {
-    if (!idToken || newPassword.length < 8) {
-      setStatusMsg('Password must be 8+ chars with upper, lower, and number.');
+  const handleRequestPasswordOtp = async () => {
+    if (!user?.email) {
+      setStatusMsg('Unable to verify your account email.');
       return;
     }
+    setPasswordBusy(true);
+    setStatusMsg(null);
+    try {
+      await mobileApiRequest('/auth/password/forgot', {
+        method: 'POST',
+        body: { email: user.email }
+      });
+      setPasswordOtp('');
+      setPasswordStep('VERIFY_OTP');
+      setStatusMsg(`If an account exists for ${user.email}, a verification code is on its way.`);
+    } catch (err) {
+      setStatusMsg(err instanceof MobileApiError ? err.message : 'Unable to send a verification code.');
+    } finally {
+      setPasswordBusy(false);
+    }
+  };
+
+  const handleVerifyPasswordOtp = async () => {
+    if (!user?.email || !/^\d{6,8}$/.test(passwordOtp.trim())) {
+      setStatusMsg('Enter the 6 to 8 digit code sent to your email.');
+      return;
+    }
+    setPasswordBusy(true);
+    setStatusMsg(null);
+    try {
+      const response = await mobileApiRequest<{ resetToken: string }>(
+        '/auth/password/verify-otp',
+        {
+          method: 'POST',
+          body: { email: user.email, otp: passwordOtp.trim() }
+        }
+      );
+      setPasswordResetToken(response.data.resetToken);
+      setPasswordStep('SET_PASSWORD');
+    } catch (err) {
+      setStatusMsg(err instanceof MobileApiError ? err.message : 'Invalid or expired verification code.');
+    } finally {
+      setPasswordBusy(false);
+    }
+  };
+
+  const handleSetPassword = async () => {
+    if (
+      newPassword.length < 8 ||
+      newPassword.length > 128 ||
+      !/[a-z]/.test(newPassword) ||
+      !/[A-Z]/.test(newPassword) ||
+      !/\d/.test(newPassword) ||
+      !/[^A-Za-z0-9\s]/.test(newPassword)
+    ) {
+      setStatusMsg('Use 8–128 characters with uppercase and lowercase letters, a number, and a special character.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setStatusMsg('Passwords do not match.');
+      return;
+    }
+    if (!idToken || !passwordResetToken) {
+      setStatusMsg('Verify your email code before saving a password.');
+      return;
+    }
+    setPasswordBusy(true);
     setStatusMsg(null);
     try {
       await mobileApiRequest('/auth/password/set', {
         method: 'POST',
         token: idToken,
-        body: { newPassword }
+        body: { resetToken: passwordResetToken, newPassword }
       });
       setNewPassword('');
+      setConfirmPassword('');
+      setPasswordOtp('');
+      setPasswordResetToken('');
+      setPasswordStep('REQUEST_OTP');
       setPwdOpen(false);
-      setStatusMsg('Login password saved! You can now sign in with Password.');
+      setStatusMsg('Password updated after email verification.');
     } catch (err) {
       setStatusMsg(err instanceof MobileApiError ? err.message : 'Unable to save password.');
+    } finally {
+      setPasswordBusy(false);
     }
+  };
+
+  const cancelPasswordChange = () => {
+    setPasswordOtp('');
+    setPasswordResetToken('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setPasswordStep('REQUEST_OTP');
+    setPwdOpen(false);
+    setStatusMsg(null);
   };
 
   const initials = (user?.fullName ?? 'PT').slice(0, 2).toUpperCase();
@@ -186,25 +271,94 @@ export default function SyncAndAccountScreen() {
         <View style={styles.pwdCard}>
           <Pressable
             style={styles.pwdToggle}
-            onPress={() => setPwdOpen((v) => !v)}
+            onPress={() => {
+              if (pwdOpen) {
+                cancelPasswordChange();
+              } else {
+                setPwdOpen(true);
+              }
+            }}
           >
             <Ionicons name="lock-closed-outline" size={16} color="#4f46e5" />
             <Text style={styles.pwdToggleText}>Set / Update Login Password</Text>
             <Ionicons name={pwdOpen ? 'chevron-up' : 'chevron-down'} size={16} color="#64748b" />
           </Pressable>
           {pwdOpen && (
-            <View style={styles.editWrap}>
-              <TextInput
-                style={styles.input}
-                value={newPassword}
-                onChangeText={setNewPassword}
-                secureTextEntry
-                autoCapitalize="none"
-                placeholder="New password (8+ chars, A-z + 0-9)"
-              />
-              <Pressable style={styles.saveBtn} onPress={() => void handleSetPassword()}>
-                <Text style={styles.btnText}>Save</Text>
-              </Pressable>
+            <View style={styles.passwordFlow}>
+              <Text style={styles.passwordHint}>
+                Verify a fresh code sent to {user?.email} before setting or changing your password.
+              </Text>
+              {passwordStep === 'REQUEST_OTP' ? (
+                <Pressable
+                  style={styles.saveBtn}
+                  onPress={() => void handleRequestPasswordOtp()}
+                  disabled={passwordBusy}
+                >
+                  <Text style={styles.btnText}>
+                    {passwordBusy ? 'Sending...' : 'Send verification code'}
+                  </Text>
+                </Pressable>
+              ) : passwordStep === 'VERIFY_OTP' ? (
+                <>
+                  <TextInput
+                    style={styles.input}
+                    value={passwordOtp}
+                    onChangeText={setPasswordOtp}
+                    keyboardType="number-pad"
+                    autoComplete="one-time-code"
+                    placeholder="Email verification code"
+                  />
+                  <View style={styles.passwordButtons}>
+                    <Pressable style={styles.cancelBtn} onPress={cancelPasswordChange}>
+                      <Text style={styles.cancelBtnText}>Cancel</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.saveBtn}
+                      onPress={() => void handleVerifyPasswordOtp()}
+                      disabled={passwordBusy}
+                    >
+                      <Text style={styles.btnText}>
+                        {passwordBusy ? 'Verifying...' : 'Verify code'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </>
+              ) : (
+                <>
+                  <TextInput
+                    style={styles.input}
+                    value={newPassword}
+                    onChangeText={setNewPassword}
+                    secureTextEntry
+                    autoCapitalize="none"
+                    autoComplete="new-password"
+                    placeholder="New strong password"
+                  />
+                  <TextInput
+                    style={styles.input}
+                    value={confirmPassword}
+                    onChangeText={setConfirmPassword}
+                    secureTextEntry
+                    autoCapitalize="none"
+                    autoComplete="new-password"
+                    placeholder="Confirm new password"
+                  />
+                  <View style={styles.passwordButtons}>
+                    <Pressable style={styles.cancelBtn} onPress={cancelPasswordChange}>
+                      <Text style={styles.cancelBtnText}>Cancel</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.saveBtn}
+                      onPress={() => void handleSetPassword()}
+                      disabled={passwordBusy}
+                    >
+                      <Text style={styles.btnText}>
+                        {passwordBusy ? 'Saving...' : 'Save Password'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </>
+              )}
             </View>
           )}
         </View>
@@ -376,5 +530,15 @@ const styles = StyleSheet.create({
     marginBottom: 14
   },
   pwdToggle: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  pwdToggleText: { flex: 1, fontSize: 13, fontWeight: '700', color: '#0f172a' }
+  pwdToggleText: { flex: 1, fontSize: 13, fontWeight: '700', color: '#0f172a' },
+  passwordFlow: { gap: 10, marginTop: 12 },
+  passwordHint: { fontSize: 12, color: '#64748b', lineHeight: 17 },
+  passwordButtons: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
+  cancelBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: '#f1f5f9'
+  },
+  cancelBtnText: { color: '#334155', fontWeight: '700', fontSize: 13 }
 });

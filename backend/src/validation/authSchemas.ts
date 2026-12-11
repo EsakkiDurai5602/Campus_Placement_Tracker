@@ -83,7 +83,8 @@ export const verifyResetOtpSchema = z
 
 export const setPasswordSchema = z
   .object({
-    newPassword: passwordSchema
+    resetToken: z.string().min(32).max(128),
+    newPassword: resetPasswordValueSchema
   })
   .strict();
 

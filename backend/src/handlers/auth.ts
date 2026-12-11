@@ -149,10 +149,14 @@ export function createAuthHandler(deps: AuthHandlerDeps) {
       if (method === 'POST' && path.endsWith('/auth/password/set')) {
         const actor = await authenticateRequest(event, deps.jwtVerifier, deps.userRepo);
         const input = setPasswordSchema.parse(parseJsonBody(event));
-        const result = await deps.cognitoAuthService.setUserPassword(
-          actor.email,
-          input.newPassword
-        );
+        if (!deps.passwordResetService) {
+          throw new AppError('RESET_UNAVAILABLE', 'Password reset is not configured.', 503);
+        }
+        const result = await deps.passwordResetService.resetPassword({
+          email: actor.email,
+          resetToken: input.resetToken,
+          newPassword: input.newPassword
+        });
         await deps.auditRepo.recordEvent({
           eventId: randomUUID(),
           actorUserId: actor.userId,

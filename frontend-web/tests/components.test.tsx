@@ -5,6 +5,7 @@ import { ConfirmDialog, ErrorBanner, StatusPill } from '@/components/ui/primitiv
 import { FeedbackProvider } from '@/components/ui/Feedback';
 import { Providers } from '@/features/auth/AuthContext';
 import LoginPage from '@/app/login/page';
+import ProfilePage from '@/app/profile/page';
 import SignupPage from '@/app/signup/page';
 
 describe('PlaceTrack Web UI Components', () => {
@@ -115,6 +116,82 @@ describe('PlaceTrack Web UI Components', () => {
     );
     expect(JSON.parse(String(resetRequest?.[1]?.body))).toEqual({
       email: 'student@example.edu',
+      resetToken: 'verified-reset-token-12345678901234567890',
+      newPassword: 'StrongPass123!'
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it('requires email OTP verification before changing a password from the signed-in profile', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      const url = String(input);
+      let payload: unknown;
+      if (url === '/api/auth/session') {
+        payload = { authenticated: true, idToken: 'signed-in-token' };
+      } else if (url.endsWith('/auth/me')) {
+        payload = {
+          success: true,
+          data: {
+            userId: 'student-1',
+            email: 'student@example.edu',
+            fullName: 'Student One',
+            role: 'STUDENT',
+            status: 'ACTIVE',
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z'
+          }
+        };
+      } else if (url.endsWith('/auth/password/verify-otp')) {
+        payload = { success: true, data: { resetToken: 'verified-reset-token-12345678901234567890' } };
+      } else {
+        payload = { success: true, data: { sent: true } };
+      }
+      return { ok: true, json: async () => payload } as Response;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <Providers>
+        <FeedbackProvider>
+          <ProfilePage />
+        </FeedbackProvider>
+      </Providers>
+    );
+
+    const sendCodeButton = await screen.findByRole('button', {
+      name: 'Send verification code to student@example.edu'
+    });
+    expect(screen.queryByLabelText('New password')).not.toBeInTheDocument();
+    fireEvent.click(sendCodeButton);
+
+    const otpInput = await screen.findByLabelText('Email verification code');
+    expect(screen.queryByLabelText('New password')).not.toBeInTheDocument();
+    fireEvent.change(otpInput, { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify code' }));
+
+    const newPassword = await screen.findByLabelText('New password');
+    fireEvent.change(newPassword, { target: { value: 'StrongPass123!' } });
+    fireEvent.change(screen.getByLabelText('Confirm new password'), {
+      target: { value: 'DifferentPass123!' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Password' }));
+    expect(await screen.findByText('Passwords do not match.')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/auth/password/set'))).toBe(
+      false
+    );
+
+    fireEvent.change(screen.getByLabelText('Confirm new password'), {
+      target: { value: 'StrongPass123!' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Password' }));
+    expect(
+      await screen.findByText('Password updated after email verification. Sign in with your new password.')
+    ).toBeInTheDocument();
+
+    const setPasswordRequest = fetchMock.mock.calls.find(([url]) =>
+      String(url).endsWith('/auth/password/set')
+    );
+    expect(JSON.parse(String(setPasswordRequest?.[1]?.body))).toEqual({
       resetToken: 'verified-reset-token-12345678901234567890',
       newPassword: 'StrongPass123!'
     });

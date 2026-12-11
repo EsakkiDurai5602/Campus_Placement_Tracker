@@ -182,6 +182,7 @@ describe('Password Auth, Chat Endpoints, and Demo Seed Metadata', () => {
       verifyCode: vi.fn(async () => ({ resetToken: 'verified-reset-token-12345678901234567890' })),
       resetPassword: vi.fn(async () => ({ reset: true }))
     };
+    const auditRepo = { recordEvent: vi.fn(async () => undefined) };
 
     const authHandler = createAuthHandler({
       cognitoAuthService: cognitoService,
@@ -207,7 +208,7 @@ describe('Password Auth, Chat Endpoints, and Demo Seed Metadata', () => {
         ),
         getUserByEmail: vi.fn(async () => null)
       },
-      auditRepo: { recordEvent: vi.fn(async () => undefined) },
+      auditRepo,
       passwordResetService,
       jwtVerifier: createCognitoJwtVerifier({
         region,
@@ -295,16 +296,33 @@ describe('Password Auth, Chat Endpoints, and Demo Seed Metadata', () => {
     );
     expect(unauthSet.statusCode).toBe(401);
 
+    const setWithoutVerifiedOtp = await authHandler(
+      makeEvent('POST', '/api/v1/auth/password/set', {
+        token: studentToken,
+        body: { newPassword: 'UpdatedPass123!' }
+      })
+    );
+    expect(setWithoutVerifiedOtp.statusCode).toBe(400);
+    expect(passwordResetService.resetPassword).toHaveBeenCalledTimes(1);
+
     const authSet = await authHandler(
       makeEvent('POST', '/api/v1/auth/password/set', {
         token: studentToken,
-        body: { newPassword: 'UpdatedPass123' }
+        body: {
+          resetToken: 'verified-reset-token-12345678901234567890',
+          newPassword: 'UpdatedPass123!'
+        }
       })
     );
     expect(authSet.statusCode).toBe(200);
-    const adminPwdCall = cognitoCalls.find((c) => c.cmdName === 'AdminSetUserPasswordCommand');
-    expect(adminPwdCall?.input.Permanent).toBe(true);
-    expect(adminPwdCall?.input.Username).toBe('esakkidurai5600+student1@gmail.com');
+    expect(passwordResetService.resetPassword).toHaveBeenLastCalledWith({
+      email: 'esakkidurai5600+student1@gmail.com',
+      resetToken: 'verified-reset-token-12345678901234567890',
+      newPassword: 'UpdatedPass123!'
+    });
+    expect(auditRepo.recordEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'USER_PASSWORD_UPDATED', outcome: 'SUCCESS' })
+    );
   });
 
   it('allows real-time chat strictly between applicant student and assigned recruiter while blocking others and XSS', async () => {

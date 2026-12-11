@@ -8,7 +8,10 @@ import { apiRequest, ApiClientError } from '@/lib/api/client';
 import { useAuth } from '@/features/auth/AuthContext';
 import { RoleGuard } from '@/components/RoleGuard';
 import { Button, Card, ErrorBanner } from '@/components/ui/primitives';
+import { passwordResetFormSchema } from '@/lib/validation/forms';
 import type { UserProfile } from '@/types/api';
+
+type PasswordChangeStep = 'REQUEST_OTP' | 'VERIFY_OTP' | 'SET_PASSWORD';
 
 export default function ProfilePage() {
   const { user, idToken, refreshProfile } = useAuth();
@@ -16,7 +19,11 @@ export default function ProfilePage() {
   const [department, setDepartment] = useState('');
   const [cgpa, setCgpa] = useState('');
   const [companyName, setCompanyName] = useState('');
+  const [passwordStep, setPasswordStep] = useState<PasswordChangeStep>('REQUEST_OTP');
+  const [passwordOtp, setPasswordOtp] = useState('');
+  const [passwordResetToken, setPasswordResetToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [pwdMsg, setPwdMsg] = useState<string | null>(null);
   const [pwdErr, setPwdErr] = useState<string | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
@@ -58,18 +65,80 @@ export default function ProfilePage() {
       apiRequest('/auth/password/set', {
         method: 'POST',
         token: idToken,
-        body: { newPassword }
+        body: { resetToken: passwordResetToken, newPassword }
       }),
     onSuccess: () => {
+      setPasswordStep('REQUEST_OTP');
+      setPasswordOtp('');
+      setPasswordResetToken('');
       setNewPassword('');
+      setConfirmPassword('');
       setPwdErr(null);
-      setPwdMsg('Login password saved! You can sign in using Password or Email OTP.');
+      setPwdMsg('Password updated after email verification. Sign in with your new password.');
     },
     onError: (err) => {
       setPwdMsg(null);
       setPwdErr(err instanceof ApiClientError ? err.message : 'Unable to save password.');
     }
   });
+
+  const requestPasswordOtp = async () => {
+    if (!user?.email) {
+      setPwdErr('Unable to verify your account email.');
+      return;
+    }
+    setPwdErr(null);
+    setPwdMsg(null);
+    try {
+      await apiRequest('/auth/password/forgot', {
+        method: 'POST',
+        body: { email: user.email }
+      });
+      setPasswordStep('VERIFY_OTP');
+      setPwdMsg(`If an account exists for ${user.email}, a verification code is on its way.`);
+    } catch (err) {
+      setPwdErr(err instanceof ApiClientError ? err.message : 'Unable to send a verification code.');
+    }
+  };
+
+  const verifyPasswordOtp = async () => {
+    if (!user?.email) {
+      setPwdErr('Unable to verify your account email.');
+      return;
+    }
+    setPwdErr(null);
+    try {
+      const response = await apiRequest<{ resetToken: string }>('/auth/password/verify-otp', {
+        method: 'POST',
+        body: { email: user.email, otp: passwordOtp.trim() }
+      });
+      setPasswordResetToken(response.data.resetToken);
+      setPasswordStep('SET_PASSWORD');
+      setPwdMsg(null);
+    } catch (err) {
+      setPwdErr(err instanceof ApiClientError ? err.message : 'Invalid or expired verification code.');
+    }
+  };
+
+  const savePassword = () => {
+    const parsed = passwordResetFormSchema.safeParse({ newPassword, confirmPassword });
+    if (!parsed.success) {
+      setPwdErr(parsed.error.issues[0]?.message ?? 'Enter a valid password.');
+      return;
+    }
+    setPwdErr(null);
+    updatePwdMutation.mutate();
+  };
+
+  const cancelPasswordChange = () => {
+    setPasswordStep('REQUEST_OTP');
+    setPasswordOtp('');
+    setPasswordResetToken('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setPwdErr(null);
+    setPwdMsg(null);
+  };
 
   return (
     <RoleGuard allowedRoles={['STUDENT', 'RECRUITER', 'TPO']}>
@@ -200,7 +269,7 @@ export default function ProfilePage() {
             <h2 className="text-base font-bold text-slate-900">Set / Update Login Password</h2>
           </div>
           <p className="mt-1 text-xs text-slate-600">
-            Configure a password so you can sign in with either Password or Email OTP.
+            Verify a fresh code sent to your email before setting or changing your password.
           </p>
 
           {pwdErr && <div className="mt-3"><ErrorBanner message={pwdErr} /></div>}
@@ -210,33 +279,85 @@ export default function ProfilePage() {
             </p>
           )}
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              setPwdErr(null);
-              updatePwdMutation.mutate();
-            }}
-            className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"
-          >
-            <div className="flex-1">
-              <label htmlFor="prof-new-pwd" className="block text-xs font-semibold text-slate-700">
-                New Password (8+ chars, uppercase, lowercase, number)
-              </label>
-              <input
-                id="prof-new-pwd"
-                type="password"
-                minLength={8}
-                required
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <Button type="submit" disabled={updatePwdMutation.isPending}>
-              <Lock className="h-4 w-4" aria-hidden="true" />
-              {updatePwdMutation.isPending ? 'Saving...' : 'Save Password'}
-            </Button>
-          </form>
+          <div className="mt-4 space-y-3">
+            {passwordStep === 'REQUEST_OTP' ? (
+              <Button type="button" onClick={() => void requestPasswordOtp()}>
+                <Mail className="h-4 w-4" aria-hidden="true" />
+                Send verification code to {user?.email}
+              </Button>
+            ) : passwordStep === 'VERIFY_OTP' ? (
+              <>
+                <p className="text-sm text-slate-600">
+                  Enter the code emailed to <strong>{user?.email}</strong> to continue.
+                </p>
+                <label htmlFor="prof-password-otp" className="block text-xs font-semibold text-slate-700">
+                  Email verification code
+                </label>
+                <input
+                  id="prof-password-otp"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={passwordOtp}
+                  onChange={(e) => setPasswordOtp(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+                <div className="flex gap-2">
+                  <Button type="button" variant="secondary" onClick={cancelPasswordChange}>
+                    Cancel
+                  </Button>
+                  <Button type="button" onClick={() => void verifyPasswordOtp()}>
+                    <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                    Verify code
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-sm text-slate-600">
+                  Verification succeeded. Choose a strong password and confirm it.
+                </p>
+                <div>
+                  <label htmlFor="prof-new-pwd" className="block text-xs font-semibold text-slate-700">
+                    New password
+                  </label>
+                  <input
+                    id="prof-new-pwd"
+                    type="password"
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="prof-confirm-pwd" className="block text-xs font-semibold text-slate-700">
+                    Confirm new password
+                  </label>
+                  <input
+                    id="prof-confirm-pwd"
+                    type="password"
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <Button type="button" variant="secondary" onClick={cancelPasswordChange}>
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={savePassword}
+                    disabled={updatePwdMutation.isPending}
+                  >
+                    <Lock className="h-4 w-4" aria-hidden="true" />
+                    {updatePwdMutation.isPending ? 'Saving...' : 'Save Password'}
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
         </Card>
       </div>
     </RoleGuard>
