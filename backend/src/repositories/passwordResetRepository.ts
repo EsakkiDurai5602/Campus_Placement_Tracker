@@ -86,10 +86,19 @@ export class PasswordResetRepository implements PasswordResetStore {
           TableName: this.tableName,
           Key: Keys.passwordReset(input.emailHash),
           UpdateExpression:
-            'SET otpHash = :otpHash, #status = :pending, attempts = :zero, sentAt = :now, expiresAt = :expiresAt, ttl = :expiresAt REMOVE resetTokenHash, resetExpiresAt',
+            'SET #otpHash = :otpHash, #status = :pending, #attempts = :zero, #sentAt = :now, #expiresAt = :expiresAt, #ttl = :expiresAt REMOVE #resetTokenHash, #resetExpiresAt',
           ConditionExpression:
-            'attribute_not_exists(sentAt) OR (sentAt <= :cooldownBefore AND #status <> :consuming)',
-          ExpressionAttributeNames: { '#status': 'status' },
+            'attribute_not_exists(#sentAt) OR (#sentAt <= :cooldownBefore AND #status <> :consuming)',
+          ExpressionAttributeNames: {
+            '#otpHash': 'otpHash',
+            '#status': 'status',
+            '#attempts': 'attempts',
+            '#sentAt': 'sentAt',
+            '#expiresAt': 'expiresAt',
+            '#ttl': 'ttl',
+            '#resetTokenHash': 'resetTokenHash',
+            '#resetExpiresAt': 'resetExpiresAt'
+          },
           ExpressionAttributeValues: {
             ':otpHash': input.otpHash,
             ':pending': 'PENDING',
@@ -115,9 +124,14 @@ export class PasswordResetRepository implements PasswordResetStore {
         new UpdateCommand({
           TableName: this.tableName,
           Key: Keys.passwordReset(emailHash),
-          UpdateExpression: 'SET attempts = attempts + :one',
-          ConditionExpression: '#status = :pending AND expiresAt > :now AND attempts < :maxAttempts',
-          ExpressionAttributeNames: { '#status': 'status' },
+          UpdateExpression: 'SET #attempts = #attempts + :one',
+          ConditionExpression:
+            '#status = :pending AND #expiresAt > :now AND #attempts < :maxAttempts',
+          ExpressionAttributeNames: {
+            '#status': 'status',
+            '#attempts': 'attempts',
+            '#expiresAt': 'expiresAt'
+          },
           ExpressionAttributeValues: {
             ':one': 1,
             ':pending': 'PENDING',
@@ -148,10 +162,18 @@ export class PasswordResetRepository implements PasswordResetStore {
           TableName: this.tableName,
           Key: Keys.passwordReset(input.emailHash),
           UpdateExpression:
-            'SET #status = :verified, resetTokenHash = :resetTokenHash, resetExpiresAt = :resetExpiresAt, ttl = :resetExpiresAt REMOVE otpHash',
+            'SET #status = :verified, #resetTokenHash = :resetTokenHash, #resetExpiresAt = :resetExpiresAt, #ttl = :resetExpiresAt REMOVE #otpHash',
           ConditionExpression:
-            '#status = :pending AND otpHash = :otpHash AND expiresAt > :now AND attempts < :maxAttempts',
-          ExpressionAttributeNames: { '#status': 'status' },
+            '#status = :pending AND #otpHash = :otpHash AND #expiresAt > :now AND #attempts < :maxAttempts',
+          ExpressionAttributeNames: {
+            '#status': 'status',
+            '#resetTokenHash': 'resetTokenHash',
+            '#resetExpiresAt': 'resetExpiresAt',
+            '#ttl': 'ttl',
+            '#otpHash': 'otpHash',
+            '#expiresAt': 'expiresAt',
+            '#attempts': 'attempts'
+          },
           ExpressionAttributeValues: {
             ':verified': 'VERIFIED',
             ':pending': 'PENDING',
@@ -183,8 +205,12 @@ export class PasswordResetRepository implements PasswordResetStore {
           Key: Keys.passwordReset(input.emailHash),
           UpdateExpression: 'SET #status = :consuming',
           ConditionExpression:
-            '#status = :verified AND resetTokenHash = :resetTokenHash AND resetExpiresAt > :now',
-          ExpressionAttributeNames: { '#status': 'status' },
+            '#status = :verified AND #resetTokenHash = :resetTokenHash AND #resetExpiresAt > :now',
+          ExpressionAttributeNames: {
+            '#status': 'status',
+            '#resetTokenHash': 'resetTokenHash',
+            '#resetExpiresAt': 'resetExpiresAt'
+          },
           ExpressionAttributeValues: {
             ':consuming': 'CONSUMING',
             ':verified': 'VERIFIED',
@@ -208,8 +234,12 @@ export class PasswordResetRepository implements PasswordResetStore {
         Key: Keys.passwordReset(emailHash),
         UpdateExpression: 'SET #status = :verified',
         ConditionExpression:
-          '#status = :consuming AND resetTokenHash = :resetTokenHash AND resetExpiresAt > :now',
-        ExpressionAttributeNames: { '#status': 'status' },
+          '#status = :consuming AND #resetTokenHash = :resetTokenHash AND #resetExpiresAt > :now',
+        ExpressionAttributeNames: {
+          '#status': 'status',
+          '#resetTokenHash': 'resetTokenHash',
+          '#resetExpiresAt': 'resetExpiresAt'
+        },
         ExpressionAttributeValues: {
           ':verified': 'VERIFIED',
           ':consuming': 'CONSUMING',
@@ -226,8 +256,8 @@ export class PasswordResetRepository implements PasswordResetStore {
         new DeleteCommand({
           TableName: this.tableName,
           Key: Keys.passwordReset(emailHash),
-          ConditionExpression: '#status = :pending AND otpHash = :otpHash',
-          ExpressionAttributeNames: { '#status': 'status' },
+          ConditionExpression: '#status = :pending AND #otpHash = :otpHash',
+          ExpressionAttributeNames: { '#status': 'status', '#otpHash': 'otpHash' },
           ExpressionAttributeValues: { ':pending': 'PENDING', ':otpHash': otpHash }
         })
       );
@@ -242,8 +272,12 @@ export class PasswordResetRepository implements PasswordResetStore {
         new DeleteCommand({
           TableName: this.tableName,
           Key: Keys.passwordReset(emailHash),
-          ConditionExpression: '#status = :consuming AND resetTokenHash = :resetTokenHash',
-          ExpressionAttributeNames: { '#status': 'status' },
+          ConditionExpression:
+            '#status = :consuming AND #resetTokenHash = :resetTokenHash',
+          ExpressionAttributeNames: {
+            '#status': 'status',
+            '#resetTokenHash': 'resetTokenHash'
+          },
           ExpressionAttributeValues: {
             ':consuming': 'CONSUMING',
             ':resetTokenHash': resetTokenHash
