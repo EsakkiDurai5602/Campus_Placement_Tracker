@@ -1,4 +1,12 @@
-import { randomBytes, randomInt, createHmac, timingSafeEqual } from 'node:crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  randomBytes,
+  randomInt,
+  timingSafeEqual
+} from 'node:crypto';
 import { SESClient, SendEmailCommand } from '@aws-sdk/client-ses';
 import type { UserRepository } from '../repositories/userRepository.js';
 import type { CognitoAuthService } from './cognitoAuthService.js';
@@ -17,13 +25,54 @@ function matchesHash(actual: string, expected: string): boolean {
   return actualBytes.length === expectedBytes.length && timingSafeEqual(actualBytes, expectedBytes);
 }
 
+function deriveCipherKey(resetToken: string, hmacSecret: string): Buffer {
+  return createHash('sha256').update(`${resetToken}\u0000${hmacSecret}`).digest();
+}
+
+function sealOtpWithResetToken(otp: string, resetToken: string, hmacSecret: string): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', deriveCipherKey(resetToken, hmacSecret), iv);
+  const encrypted = Buffer.concat([cipher.update(otp, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
+}
+
+function unsealOtpWithResetToken(sealed: string, resetToken: string, hmacSecret: string): string {
+  const parts = sealed.split('.');
+  if (parts.length !== 3) {
+    throw new UnauthorizedError('Invalid or expired password reset session.');
+  }
+  const [ivB64, tagB64, dataB64] = parts as [string, string, string];
+  const decipher = createDecipheriv(
+    'aes-256-gcm',
+    deriveCipherKey(resetToken, hmacSecret),
+    Buffer.from(ivB64, 'base64url')
+  );
+  decipher.setAuthTag(Buffer.from(tagB64, 'base64url'));
+  const decrypted = Buffer.concat([
+    decipher.update(Buffer.from(dataB64, 'base64url')),
+    decipher.final()
+  ]);
+  return decrypted.toString('utf8');
+}
+
+function isSesFallbackError(error: unknown): boolean {
+  const name = (error as { name?: string } | undefined)?.name ?? '';
+  return (
+    name === 'MessageRejected' ||
+    name === 'MailFromDomainNotVerifiedException' ||
+    name === 'AccountSendingPausedException'
+  );
+}
+
 export class PasswordResetService {
   constructor(
     private readonly resetStore: PasswordResetStore,
     private readonly userRepo: Pick<UserRepository, 'getUserByEmail'>,
     private readonly sesClient: Pick<SESClient, 'send'> | null,
     private readonly senderEmail: string,
-    private readonly cognitoAuthService: Pick<CognitoAuthService, 'setUserPassword'>,
+    private readonly cognitoAuthService: Pick<CognitoAuthService, 'setUserPassword'> &
+      Partial<Pick<CognitoAuthService, 'forgotPassword' | 'confirmForgotPassword'>>,
     private readonly hmacSecret: string,
     private readonly now: () => number = () => Date.now(),
     private readonly generateOtp: () => string = () => String(randomInt(0, 1_000_000)).padStart(6, '0')
@@ -31,7 +80,11 @@ export class PasswordResetService {
 
   async requestCode(email: string): Promise<{ sent: boolean }> {
     const normalizedEmail = email.trim().toLowerCase();
-    if (!this.sesClient || !this.senderEmail) {
+    const canUseSes = Boolean(this.sesClient && this.senderEmail);
+    const canUseCognitoFallback = Boolean(
+      this.cognitoAuthService.forgotPassword && this.cognitoAuthService.confirmForgotPassword
+    );
+    if (!canUseSes && !canUseCognitoFallback) {
       throw new AppError('RESET_EMAIL_UNAVAILABLE', 'Password reset email is not configured.', 503);
     }
     const user = await this.userRepo.getUserByEmail(normalizedEmail);
@@ -60,7 +113,16 @@ export class PasswordResetService {
       throw error;
     }
 
+    const sendViaCognitoFallback = async () => {
+      await this.cognitoAuthService.forgotPassword!(normalizedEmail);
+      await this.resetStore.markCognitoDelivery?.(emailHash, otpHash);
+    };
+
     try {
+      if (!canUseSes) {
+        await sendViaCognitoFallback();
+        return { sent: true };
+      }
       const textBody = [
         'Hello,',
         '',
@@ -96,7 +158,7 @@ export class PasswordResetService {
         '</html>'
       ].join('');
       const replyTo = extractEmailAddress(this.senderEmail);
-      await this.sesClient.send(
+      await this.sesClient!.send(
         new SendEmailCommand({
           Source: formatSenderAddress(this.senderEmail, 'PlaceTrack Support'),
           Destination: { ToAddresses: [normalizedEmail] },
@@ -114,6 +176,16 @@ export class PasswordResetService {
         })
       );
     } catch (error) {
+      if (canUseCognitoFallback && isSesFallbackError(error)) {
+        try {
+          await sendViaCognitoFallback();
+          return { sent: true };
+        } catch (fallbackError) {
+          console.error('password.reset.cognito_fallback_failed', {
+            errorName: fallbackError instanceof Error ? fallbackError.name : 'UnknownError'
+          });
+        }
+      }
       try {
         await this.resetStore.deletePending(emailHash, otpHash);
       } catch (cleanupError) {
@@ -139,18 +211,44 @@ export class PasswordResetService {
     const emailHash = this.hash('email', normalizedEmail);
     const record = await this.resetStore.get(emailHash);
     const nowSeconds = Math.floor(this.now() / 1000);
+    const trimmedOtp = otp.trim();
 
     if (
       !record ||
       record.status !== 'PENDING' ||
-      !record.otpHash ||
       record.expiresAt <= nowSeconds ||
       record.attempts >= MAX_OTP_ATTEMPTS
     ) {
       throw new UnauthorizedError('Invalid or expired reset code.');
     }
 
-    const otpHash = this.hash('otp', normalizedEmail, otp.trim());
+    if (record.deliveryMode === 'COGNITO_FORGOT_PASSWORD') {
+      if (!/^\d{6,8}$/.test(trimmedOtp)) {
+        await this.resetStore.incrementAttempts(emailHash, nowSeconds, MAX_OTP_ATTEMPTS);
+        throw new UnauthorizedError('Invalid or expired reset code.');
+      }
+      const resetToken = randomBytes(32).toString('base64url');
+      const resetTokenHash = this.hash('reset-token', normalizedEmail, resetToken);
+      const resetExpiresAt = nowSeconds + RESET_SESSION_LIFETIME_SECONDS;
+      const encryptedOtp = sealOtpWithResetToken(trimmedOtp, resetToken, this.hmacSecret);
+      await this.resetStore.markVerified({
+        emailHash,
+        otpHash: '',
+        resetTokenHash,
+        now: nowSeconds,
+        resetExpiresAt,
+        maxAttempts: MAX_OTP_ATTEMPTS,
+        cognitoFallback: true,
+        encryptedOtp
+      });
+      return { resetToken };
+    }
+
+    if (!record.otpHash) {
+      throw new UnauthorizedError('Invalid or expired reset code.');
+    }
+
+    const otpHash = this.hash('otp', normalizedEmail, trimmedOtp);
     if (!matchesHash(otpHash, record.otpHash)) {
       await this.resetStore.incrementAttempts(emailHash, nowSeconds, MAX_OTP_ATTEMPTS);
       throw new UnauthorizedError('Invalid or expired reset code.');
@@ -195,8 +293,39 @@ export class PasswordResetService {
 
     await this.resetStore.claimReset({ emailHash, resetTokenHash, now: nowSeconds });
     try {
-      await this.cognitoAuthService.setUserPassword(normalizedEmail, input.newPassword);
+      if (record.deliveryMode === 'COGNITO_FORGOT_PASSWORD') {
+        if (!record.encryptedOtp || !this.cognitoAuthService.confirmForgotPassword) {
+          throw new UnauthorizedError('Invalid or expired password reset session.');
+        }
+        const otp = unsealOtpWithResetToken(
+          record.encryptedOtp,
+          input.resetToken,
+          this.hmacSecret
+        );
+        await this.cognitoAuthService.confirmForgotPassword(
+          normalizedEmail,
+          otp,
+          input.newPassword
+        );
+      } else {
+        await this.cognitoAuthService.setUserPassword(normalizedEmail, input.newPassword);
+      }
     } catch (error) {
+      if (
+        record.deliveryMode === 'COGNITO_FORGOT_PASSWORD' &&
+        error instanceof UnauthorizedError
+      ) {
+        try {
+          await this.resetStore.deleteConsumed(emailHash, resetTokenHash);
+        } catch (cleanupError) {
+          console.error('password.reset.consumed_record_cleanup_failed', {
+            errorName: cleanupError instanceof Error ? cleanupError.name : 'UnknownError'
+          });
+        }
+        throw new UnauthorizedError(
+          'Invalid or expired verification code. Please request a new code.'
+        );
+      }
       try {
         await this.resetStore.releaseReset(emailHash, resetTokenHash, Math.floor(this.now() / 1000));
       } catch (releaseError) {

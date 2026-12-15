@@ -29,12 +29,21 @@ class InMemoryPasswordResetStore implements PasswordResetStore {
     }
     this.record = {
       otpHash: input.otpHash,
+      deliveryMode: 'SES',
       status: 'PENDING',
       attempts: 0,
       sentAt: input.now,
       expiresAt: input.expiresAt,
       ttl: input.expiresAt
     };
+  }
+
+  async markCognitoDelivery(_emailHash: string, otpHash: string): Promise<void> {
+    if (!this.record || this.record.status !== 'PENDING' || this.record.otpHash !== otpHash) {
+      throw new Error('ConditionalCheckFailedException');
+    }
+    this.record.deliveryMode = 'COGNITO_FORGOT_PASSWORD';
+    delete this.record.otpHash;
   }
 
   async incrementAttempts(_emailHash: string, now: number, maxAttempts: number): Promise<void> {
@@ -56,7 +65,27 @@ class InMemoryPasswordResetStore implements PasswordResetStore {
     now: number;
     resetExpiresAt: number;
     maxAttempts: number;
+    cognitoFallback?: boolean;
+    encryptedOtp?: string;
   }): Promise<void> {
+    if (input.cognitoFallback) {
+      if (
+        !this.record ||
+        this.record.status !== 'PENDING' ||
+        this.record.deliveryMode !== 'COGNITO_FORGOT_PASSWORD' ||
+        this.record.expiresAt <= input.now ||
+        this.record.attempts >= input.maxAttempts
+      ) {
+        throw new UnauthorizedError();
+      }
+      this.record.status = 'VERIFIED';
+      delete this.record.otpHash;
+      this.record.resetTokenHash = input.resetTokenHash;
+      this.record.resetExpiresAt = input.resetExpiresAt;
+      this.record.encryptedOtp = input.encryptedOtp ?? '';
+      this.record.ttl = input.resetExpiresAt;
+      return;
+    }
     if (
       !this.record ||
       this.record.status !== 'PENDING' ||
@@ -68,6 +97,7 @@ class InMemoryPasswordResetStore implements PasswordResetStore {
     }
     this.record.status = 'VERIFIED';
     delete this.record.otpHash;
+    delete this.record.encryptedOtp;
     this.record.resetTokenHash = input.resetTokenHash;
     this.record.resetExpiresAt = input.resetExpiresAt;
     this.record.ttl = input.resetExpiresAt;
@@ -195,5 +225,59 @@ describe('PasswordResetService', () => {
       service.resetPassword({ email: EMAIL, resetToken, newPassword: 'StrongPass123!' })
     ).resolves.toEqual({ reset: true });
     expect(setUserPassword).toHaveBeenCalledTimes(2);
+  });
+
+  it('falls back to Cognito forgotPassword when SES Sandbox rejects unverified recipient', async () => {
+    const sesErr = Object.assign(new Error('Email address is not verified.'), {
+      name: 'MessageRejected'
+    });
+    sendEmail.mockRejectedValueOnce(sesErr);
+    const forgotPassword = vi.fn().mockResolvedValue({ sent: true });
+    const confirmForgotPassword = vi
+      .fn()
+      .mockResolvedValueOnce({ reset: true })
+      .mockRejectedValueOnce(new UnauthorizedError('Invalid or expired OTP.'));
+
+    const fallbackSvc = new PasswordResetService(
+      store,
+      {
+        getUserByEmail: vi.fn(async () => ({ userId: 'student-1' } as never))
+      },
+      { send: sendEmail } as never,
+      'verified@example.edu',
+      { setUserPassword, forgotPassword, confirmForgotPassword } as never,
+      'test-reset-secret-that-is-long-enough',
+      () => NOW,
+      () => '042731'
+    );
+
+    expect(await fallbackSvc.requestCode(EMAIL)).toEqual({ sent: true });
+    expect(forgotPassword).toHaveBeenCalledWith(EMAIL);
+    expect(store.record?.deliveryMode).toBe('COGNITO_FORGOT_PASSWORD');
+    expect(store.record?.otpHash).toBeUndefined();
+
+    const { resetToken } = await fallbackSvc.verifyCode(EMAIL, '654321');
+    expect(store.record?.encryptedOtp).toBeDefined();
+    expect(store.record?.encryptedOtp).not.toContain('654321');
+
+    expect(
+      await fallbackSvc.resetPassword({ email: EMAIL, resetToken, newPassword: 'StrongPass123!' })
+    ).toEqual({ reset: true });
+    expect(confirmForgotPassword).toHaveBeenCalledWith(EMAIL, '654321', 'StrongPass123!');
+    expect(store.record).toBeNull();
+
+    // Bad OTP during Cognito confirm clears consumed session cleanly
+    store.record = null;
+    sendEmail.mockRejectedValueOnce(sesErr);
+    await fallbackSvc.requestCode(EMAIL);
+    const badVerify = await fallbackSvc.verifyCode(EMAIL, '999999');
+    await expect(
+      fallbackSvc.resetPassword({
+        email: EMAIL,
+        resetToken: badVerify.resetToken,
+        newPassword: 'StrongPass123!'
+      })
+    ).rejects.toBeInstanceOf(UnauthorizedError);
+    expect(store.record).toBeNull();
   });
 });

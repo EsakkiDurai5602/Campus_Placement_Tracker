@@ -8,9 +8,12 @@ import { TooManyRequestsError, UnauthorizedError } from '../shared/errors.js';
 import { Keys } from './keys.js';
 
 export type PasswordResetStatus = 'PENDING' | 'VERIFIED' | 'CONSUMING';
+export type PasswordResetDeliveryMode = 'SES' | 'COGNITO_FORGOT_PASSWORD';
 
 export interface PasswordResetRecord {
   otpHash?: string;
+  deliveryMode?: PasswordResetDeliveryMode;
+  encryptedOtp?: string;
   status: PasswordResetStatus;
   attempts: number;
   sentAt: number;
@@ -29,6 +32,7 @@ export interface PasswordResetStore {
     expiresAt: number;
     cooldownBefore: number;
   }): Promise<void>;
+  markCognitoDelivery?(emailHash: string, otpHash: string): Promise<void>;
   incrementAttempts(emailHash: string, now: number, maxAttempts: number): Promise<void>;
   markVerified(input: {
     emailHash: string;
@@ -37,6 +41,8 @@ export interface PasswordResetStore {
     now: number;
     resetExpiresAt: number;
     maxAttempts: number;
+    cognitoFallback?: boolean;
+    encryptedOtp?: string;
   }): Promise<void>;
   claimReset(input: {
     emailHash: string;
@@ -86,7 +92,7 @@ export class PasswordResetRepository implements PasswordResetStore {
           TableName: this.tableName,
           Key: Keys.passwordReset(input.emailHash),
           UpdateExpression:
-            'SET #otpHash = :otpHash, #status = :pending, #attempts = :zero, #sentAt = :now, #expiresAt = :expiresAt, #ttl = :expiresAt REMOVE #resetTokenHash, #resetExpiresAt',
+            'SET #otpHash = :otpHash, #status = :pending, #attempts = :zero, #sentAt = :now, #expiresAt = :expiresAt, #ttl = :expiresAt, #deliveryMode = :ses REMOVE #resetTokenHash, #resetExpiresAt, #encryptedOtp',
           ConditionExpression:
             'attribute_not_exists(#sentAt) OR (#sentAt <= :cooldownBefore AND #status <> :consuming)',
           ExpressionAttributeNames: {
@@ -96,13 +102,16 @@ export class PasswordResetRepository implements PasswordResetStore {
             '#sentAt': 'sentAt',
             '#expiresAt': 'expiresAt',
             '#ttl': 'ttl',
+            '#deliveryMode': 'deliveryMode',
             '#resetTokenHash': 'resetTokenHash',
-            '#resetExpiresAt': 'resetExpiresAt'
+            '#resetExpiresAt': 'resetExpiresAt',
+            '#encryptedOtp': 'encryptedOtp'
           },
           ExpressionAttributeValues: {
             ':otpHash': input.otpHash,
             ':pending': 'PENDING',
             ':consuming': 'CONSUMING',
+            ':ses': 'SES',
             ':zero': 0,
             ':now': input.now,
             ':expiresAt': input.expiresAt,
@@ -116,6 +125,27 @@ export class PasswordResetRepository implements PasswordResetStore {
       }
       throw error;
     }
+  }
+
+  async markCognitoDelivery(emailHash: string, otpHash: string): Promise<void> {
+    await this.docClient.send(
+      new UpdateCommand({
+        TableName: this.tableName,
+        Key: Keys.passwordReset(emailHash),
+        UpdateExpression: 'SET #deliveryMode = :cognito REMOVE #otpHash',
+        ConditionExpression: '#status = :pending AND #otpHash = :otpHash',
+        ExpressionAttributeNames: {
+          '#deliveryMode': 'deliveryMode',
+          '#status': 'status',
+          '#otpHash': 'otpHash'
+        },
+        ExpressionAttributeValues: {
+          ':cognito': 'COGNITO_FORGOT_PASSWORD',
+          ':pending': 'PENDING',
+          ':otpHash': otpHash
+        }
+      })
+    );
   }
 
   async incrementAttempts(emailHash: string, now: number, maxAttempts: number): Promise<void> {
@@ -155,14 +185,51 @@ export class PasswordResetRepository implements PasswordResetStore {
     now: number;
     resetExpiresAt: number;
     maxAttempts: number;
+    cognitoFallback?: boolean;
+    encryptedOtp?: string;
   }): Promise<void> {
     try {
+      if (input.cognitoFallback) {
+        await this.docClient.send(
+          new UpdateCommand({
+            TableName: this.tableName,
+            Key: Keys.passwordReset(input.emailHash),
+            UpdateExpression:
+              'SET #status = :verified, #resetTokenHash = :resetTokenHash, #resetExpiresAt = :resetExpiresAt, #ttl = :resetExpiresAt, #encryptedOtp = :encryptedOtp REMOVE #otpHash',
+            ConditionExpression:
+              '#status = :pending AND #deliveryMode = :cognito AND #expiresAt > :now AND #attempts < :maxAttempts',
+            ExpressionAttributeNames: {
+              '#status': 'status',
+              '#resetTokenHash': 'resetTokenHash',
+              '#resetExpiresAt': 'resetExpiresAt',
+              '#ttl': 'ttl',
+              '#encryptedOtp': 'encryptedOtp',
+              '#otpHash': 'otpHash',
+              '#deliveryMode': 'deliveryMode',
+              '#expiresAt': 'expiresAt',
+              '#attempts': 'attempts'
+            },
+            ExpressionAttributeValues: {
+              ':verified': 'VERIFIED',
+              ':pending': 'PENDING',
+              ':cognito': 'COGNITO_FORGOT_PASSWORD',
+              ':resetTokenHash': input.resetTokenHash,
+              ':resetExpiresAt': input.resetExpiresAt,
+              ':encryptedOtp': input.encryptedOtp ?? '',
+              ':now': input.now,
+              ':maxAttempts': input.maxAttempts
+            }
+          })
+        );
+        return;
+      }
+
       await this.docClient.send(
         new UpdateCommand({
           TableName: this.tableName,
           Key: Keys.passwordReset(input.emailHash),
           UpdateExpression:
-            'SET #status = :verified, #resetTokenHash = :resetTokenHash, #resetExpiresAt = :resetExpiresAt, #ttl = :resetExpiresAt REMOVE #otpHash',
+            'SET #status = :verified, #resetTokenHash = :resetTokenHash, #resetExpiresAt = :resetExpiresAt, #ttl = :resetExpiresAt REMOVE #otpHash, #encryptedOtp',
           ConditionExpression:
             '#status = :pending AND #otpHash = :otpHash AND #expiresAt > :now AND #attempts < :maxAttempts',
           ExpressionAttributeNames: {
@@ -171,6 +238,7 @@ export class PasswordResetRepository implements PasswordResetStore {
             '#resetExpiresAt': 'resetExpiresAt',
             '#ttl': 'ttl',
             '#otpHash': 'otpHash',
+            '#encryptedOtp': 'encryptedOtp',
             '#expiresAt': 'expiresAt',
             '#attempts': 'attempts'
           },
