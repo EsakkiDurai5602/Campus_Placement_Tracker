@@ -72,6 +72,29 @@ describe('Notifications (In-App + SES) & WebSocket Real-Time Updates', () => {
     expect(result.notification.notificationId).toBe('n-1');
     expect(result.emailSent).toBe(false);
     expect(notificationRepo.createNotification).toHaveBeenCalledTimes(1);
+
+    const okSesClient = { send: vi.fn().mockResolvedValueOnce({}) };
+    const okSvc = new NotificationService(
+      notificationRepo as never,
+      okSesClient as never,
+      'noreply@example.com'
+    );
+    const okResult = await okSvc.notifyUser({
+      userId: 'stu-1',
+      email: 'stu1@campus.edu',
+      type: 'STATUS_CHANGED',
+      title: 'Shortlisted <Stage 2>',
+      message: 'You were shortlisted & invited',
+      entityType: 'APPLICATION',
+      entityId: 'app-1',
+      sendEmail: true
+    });
+    expect(okResult.emailSent).toBe(true);
+    const sentCmd = okSesClient.send.mock.calls[0]?.[0];
+    expect(sentCmd.input.Source).toBe('PlaceTrack Notifications <noreply@example.com>');
+    expect(sentCmd.input.ReplyToAddresses).toEqual(['noreply@example.com']);
+    expect(sentCmd.input.Message.Body.Html.Data).toContain('Shortlisted &lt;Stage 2&gt;');
+    expect(sentCmd.input.Message.Body.Html.Data).toContain('shortlisted &amp; invited');
   });
 
   it('authenticates WebSocket $connect via JWT, removes on $disconnect, and cleans GoneException connections', async () => {

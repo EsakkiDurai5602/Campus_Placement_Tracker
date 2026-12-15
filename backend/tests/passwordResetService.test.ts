@@ -132,6 +132,11 @@ describe('PasswordResetService', () => {
     expect(await service.requestCode(EMAIL)).toEqual({ sent: true });
     const sentCommand = sendEmail.mock.calls[0]?.[0] as SendEmailCommand;
     expect(sentCommand).toBeInstanceOf(SendEmailCommand);
+    expect(sentCommand.input.Source).toBe('PlaceTrack Support <verified@example.edu>');
+    expect(sentCommand.input.ReplyToAddresses).toEqual(['verified@example.edu']);
+    expect(sentCommand.input.Message?.Subject?.Charset).toBe('UTF-8');
+    expect(sentCommand.input.Message?.Body?.Text?.Charset).toBe('UTF-8');
+    expect(sentCommand.input.Message?.Body?.Html?.Charset).toBe('UTF-8');
     expect(sentCommand.input.Message?.Body?.Text?.Data).toContain('042731');
     expect(sentCommand.input.Message?.Subject?.Data).toContain('PlaceTrack');
     expect(sentCommand.input.Message?.Body?.Text?.Data).toContain(

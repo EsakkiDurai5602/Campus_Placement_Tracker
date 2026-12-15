@@ -1,5 +1,6 @@
 import { SESClient, SendEmailCommand } from '@aws-sdk/client-ses';
 import type { NotificationRepository } from '../repositories/notificationRepository.js';
+import { escapeHtmlText, extractEmailAddress, formatSenderAddress } from '../shared/email.js';
 import type { NotificationItem } from '../types/domain.js';
 
 export class NotificationService {
@@ -37,14 +38,33 @@ export class NotificationService {
     }
 
     try {
+      const replyTo = extractEmailAddress(this.senderEmail);
+      const safeTitle = escapeHtmlText(input.title);
+      const safeMessage = escapeHtmlText(input.message);
+      const htmlBody = [
+        '<!doctype html>',
+        '<html lang="en">',
+        '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>',
+        '<body style="margin:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">',
+        '<div style="max-width:560px;margin:24px auto;padding:24px;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;">',
+        '<h1 style="margin:0 0 12px;font-size:20px;color:#4338ca;">PlaceTrack</h1>',
+        `<h2 style="margin:0 0 12px;font-size:17px;">${safeTitle}</h2>`,
+        `<p style="font-size:15px;line-height:1.6;">${safeMessage}</p>`,
+        '<p style="margin:24px 0 0;font-size:13px;color:#475569;">Regards,<br><strong>PlaceTrack Notifications</strong></p>',
+        '</div>',
+        '</body>',
+        '</html>'
+      ].join('');
       await this.sesClient.send(
         new SendEmailCommand({
-          Source: this.senderEmail,
+          Source: formatSenderAddress(this.senderEmail, 'PlaceTrack Notifications'),
           Destination: { ToAddresses: [input.email] },
+          ...(replyTo ? { ReplyToAddresses: [replyTo] } : {}),
           Message: {
-            Subject: { Data: `[PlaceTrack] ${input.title}` },
+            Subject: { Data: `[PlaceTrack] ${input.title}`, Charset: 'UTF-8' },
             Body: {
-              Text: { Data: input.message }
+              Text: { Data: input.message, Charset: 'UTF-8' },
+              Html: { Data: htmlBody, Charset: 'UTF-8' }
             }
           }
         })

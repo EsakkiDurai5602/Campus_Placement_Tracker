@@ -24,6 +24,12 @@
       "Default": "",
       "Description": "Optional ARN of a verified SES email/domain identity. Required in AWS when enabling Cognito DEVELOPER email mode for live EMAIL_OTP."
     },
+    "CognitoEmailMode": {
+      "Type": "String",
+      "Default": "COGNITO_DEFAULT",
+      "AllowedValues": ["COGNITO_DEFAULT", "DEVELOPER"],
+      "Description": "Cognito email delivery mode. COGNITO_DEFAULT delivers Email OTP without SES Sandbox recipient verification; DEVELOPER routes Cognito emails through SesEmailIdentityArn."
+    },
     "TableSuffix": {
       "Type": "String",
       "Default": "data",
@@ -71,6 +77,19 @@
             { "Ref": "SesEmailIdentityArn" },
             ""
           ]
+        }
+      ]
+    },
+    "UseCognitoDeveloperEmail": {
+      "Fn::And": [
+        {
+          "Fn::Equals": [
+            { "Ref": "CognitoEmailMode" },
+            "DEVELOPER"
+          ]
+        },
+        {
+          "Condition": "HasSesIdentity"
         }
       ]
     },
@@ -255,7 +274,7 @@
         },
         "EmailConfiguration": {
           "Fn::If": [
-            "HasSesIdentity",
+            "UseCognitoDeveloperEmail",
             {
               "EmailSendingAccount": "DEVELOPER",
               "From": { "Ref": "SesSenderEmail" },
@@ -265,6 +284,11 @@
               "EmailSendingAccount": "COGNITO_DEFAULT"
             }
           ]
+        },
+        "VerificationMessageTemplate": {
+          "DefaultEmailOption": "CONFIRM_WITH_CODE",
+          "EmailSubject": "Your PlaceTrack verification code",
+          "EmailMessage": "Hello,\n\nYour PlaceTrack verification code is {####}.\n\nEnter this code in the PlaceTrack app to confirm your account.\n\nRegards,\nPlaceTrack Support"
         },
         "Schema": [
           {

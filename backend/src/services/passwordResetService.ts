@@ -4,6 +4,7 @@ import type { UserRepository } from '../repositories/userRepository.js';
 import type { CognitoAuthService } from './cognitoAuthService.js';
 import type { PasswordResetStore } from '../repositories/passwordResetRepository.js';
 import { AppError, TooManyRequestsError, UnauthorizedError } from '../shared/errors.js';
+import { extractEmailAddress, formatSenderAddress } from '../shared/email.js';
 
 const OTP_LIFETIME_SECONDS = 10 * 60;
 const RESET_SESSION_LIFETIME_SECONDS = 10 * 60;
@@ -94,15 +95,20 @@ export class PasswordResetService {
         '</body>',
         '</html>'
       ].join('');
+      const replyTo = extractEmailAddress(this.senderEmail);
       await this.sesClient.send(
         new SendEmailCommand({
-          Source: this.senderEmail,
+          Source: formatSenderAddress(this.senderEmail, 'PlaceTrack Support'),
           Destination: { ToAddresses: [normalizedEmail] },
+          ...(replyTo ? { ReplyToAddresses: [replyTo] } : {}),
           Message: {
-            Subject: { Data: 'Your PlaceTrack password reset verification code' },
+            Subject: {
+              Data: 'Your PlaceTrack password reset verification code',
+              Charset: 'UTF-8'
+            },
             Body: {
-              Text: { Data: textBody },
-              Html: { Data: htmlBody }
+              Text: { Data: textBody, Charset: 'UTF-8' },
+              Html: { Data: htmlBody, Charset: 'UTF-8' }
             }
           }
         })
