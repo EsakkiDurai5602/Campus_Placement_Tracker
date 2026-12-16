@@ -48,24 +48,78 @@ export async function mobileApiRequest<T>(
   return payload as ApiEnvelope<T>;
 }
 
+function parseApiEnvelope<T>(
+  rawText: string,
+  statusCode: number,
+  defaultCode: string,
+  defaultMessage: string
+): ApiEnvelope<T> {
+  let payload: (ApiEnvelope<T> & { error?: { code?: string; message?: string } }) | null = null;
+  try {
+    payload = rawText
+      ? (JSON.parse(rawText) as ApiEnvelope<T> & { error?: { code?: string; message?: string } })
+      : null;
+  } catch {
+    payload = null;
+  }
+  if (statusCode < 200 || statusCode >= 300 || !payload?.success) {
+    throw new MobileApiError(
+      payload?.error?.code ?? defaultCode,
+      payload?.error?.message ?? defaultMessage,
+      statusCode
+    );
+  }
+  return payload;
+}
+
+function uploadWithXhr<T>(url: string, formData: FormData, token: string): Promise<ApiEnvelope<T>> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.onload = () => {
+      try {
+        resolve(
+          parseApiEnvelope<T>(
+            xhr.responseText,
+            xhr.status,
+            'UPLOAD_FAILED',
+            `Upload failed (${xhr.status})`
+          )
+        );
+      } catch (err) {
+        reject(err);
+      }
+    };
+    xhr.onerror = () => {
+      reject(new MobileApiError('NETWORK_ERROR', 'Network request failed during upload.', 0));
+    };
+    xhr.ontimeout = () => {
+      reject(new MobileApiError('TIMEOUT', 'Upload request timed out.', 0));
+    };
+    xhr.onabort = () => {
+      reject(new MobileApiError('ABORTED', 'Upload was canceled.', 0));
+    };
+    xhr.send(formData);
+  });
+}
+
 export async function mobileUploadMultipart<T>(
   path: string,
   formData: FormData,
   token: string
 ): Promise<ApiEnvelope<T>> {
   const url = `${mobileConfig.apiBaseUrl}${path.startsWith('/') ? path : `/${path}`}`;
+  // Expo SDK 58 replaces global fetch with expo/fetch, which rejects RN { uri, name, type }
+  // FormData entries. XMLHttpRequest routes through React Native's native networking stack.
+  if (typeof XMLHttpRequest !== 'undefined') {
+    return uploadWithXhr<T>(url, formData, token);
+  }
   const res = await fetch(url, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
     body: formData
   });
-  const payload = await res.json().catch(() => null);
-  if (!res.ok || !payload?.success) {
-    throw new MobileApiError(
-      payload?.error?.code ?? 'UPLOAD_FAILED',
-      payload?.error?.message ?? `Upload failed (${res.status})`,
-      res.status
-    );
-  }
-  return payload as ApiEnvelope<T>;
+  const text = await res.text().catch(() => '');
+  return parseApiEnvelope<T>(text, res.status, 'UPLOAD_FAILED', `Upload failed (${res.status})`);
 }

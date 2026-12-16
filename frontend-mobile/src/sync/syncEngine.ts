@@ -23,6 +23,7 @@ export async function queueOfflineApplication(options: {
   actorUserId: string;
   drive: PlacementDrive;
   coverNote?: string;
+  resumeDocId?: string;
   store: OfflineStore;
   nowMs?: number;
 }): Promise<OutboxCommand> {
@@ -47,11 +48,17 @@ export async function queueOfflineApplication(options: {
     roleTitle: options.drive.roleTitle,
     status: 'PENDING_SYNC',
     localSyncState: 'PENDING_SYNC',
+    ...(options.resumeDocId ? { resumeDocId: options.resumeDocId } : {}),
     ...(options.coverNote ? { coverNote: options.coverNote } : {}),
     createdAt: nowIso,
     updatedAt: nowIso
   };
   await options.store.upsertLocalApplication(options.actorUserId, localApp);
+
+  const payloadBody = {
+    ...(options.resumeDocId ? { resumeDocId: options.resumeDocId } : {}),
+    ...(options.coverNote ? { coverNote: options.coverNote } : {})
+  };
 
   const cmd: OutboxCommand = {
     id: makeUuid(),
@@ -60,7 +67,7 @@ export async function queueOfflineApplication(options: {
     operationType: 'CREATE_APPLICATION',
     endpoint: `/drives/${options.drive.driveId}/applications`,
     method: 'POST',
-    payloadJson: JSON.stringify(options.coverNote ? { coverNote: options.coverNote } : {}),
+    payloadJson: JSON.stringify(payloadBody),
     idempotencyKey,
     status: 'PENDING_SYNC',
     retryCount: 0,

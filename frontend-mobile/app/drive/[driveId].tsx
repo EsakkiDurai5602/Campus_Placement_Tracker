@@ -15,6 +15,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMobileAuth } from '../../src/auth/MobileAuthContext';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
 import { mobileApiRequest, MobileApiError, mobileUploadMultipart } from '../../src/services/apiClient';
+import {
+  resolvePickedDocumentFile,
+  validatePickedDocumentSize
+} from '../../src/features/documents/uploadUtils';
 import { queueOfflineApplication } from '../../src/sync/syncEngine';
 import type { PlacementDrive } from '../../src/types/domain';
 
@@ -59,18 +63,24 @@ export default function MobileDriveDetailScreen() {
       });
       if (picked.canceled || !picked.assets[0]) return;
       const asset = picked.assets[0];
-      if (asset.size && asset.size > 5 * 1024 * 1024) {
-        setMessage('Resume must be 5 MB or smaller.');
+      const sizeError = validatePickedDocumentSize(asset.size);
+      if (sizeError) {
+        setMessage(sizeError);
         return;
       }
       setUploadingResume(true);
+      const resolvedFile = resolvePickedDocumentFile(asset);
       const formData = new FormData();
       formData.append('purpose', 'RESUME');
-      formData.append('file', {
-        uri: asset.uri,
-        name: asset.name || 'resume.pdf',
-        type: asset.mimeType || 'application/pdf'
-      } as unknown as Blob);
+      if (resolvedFile.kind === 'web-file') {
+        formData.append('file', resolvedFile.file);
+      } else {
+        formData.append('file', {
+          uri: resolvedFile.uri,
+          name: resolvedFile.name,
+          type: resolvedFile.type
+        } as unknown as Blob);
+      }
       const uploaded = await mobileUploadMultipart<{ documentId: string; filename: string }>(
         '/documents/upload',
         formData,
@@ -80,7 +90,11 @@ export default function MobileDriveDetailScreen() {
       setResumeName(uploaded.data.filename);
       setMessage(`Attached resume: ${uploaded.data.filename}`);
     } catch (err) {
-      setMessage(err instanceof MobileApiError ? err.message : 'Resume upload failed.');
+      setMessage(
+        err instanceof MobileApiError || err instanceof Error
+          ? err.message
+          : 'Resume upload failed.'
+      );
     } finally {
       setUploadingResume(false);
     }
@@ -116,6 +130,7 @@ export default function MobileDriveDetailScreen() {
         actorUserId: user.userId,
         drive,
         coverNote: coverNote.trim() || undefined,
+        resumeDocId,
         store
       });
       setMessage('Saved offline as PENDING_SYNC. It will automatically sync when online.');

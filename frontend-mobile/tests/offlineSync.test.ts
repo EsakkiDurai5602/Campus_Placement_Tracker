@@ -140,14 +140,20 @@ describe('Mobile SQLite Offline Cache & Deterministic Outbox Sync', () => {
       actorUserId: 'stu-1',
       drive: openDrive,
       coverNote: 'Applied offline',
+      resumeDocId: 'doc-offline-1',
       store,
       nowMs: Date.parse('2026-12-05T11:00:00.000Z')
     });
     expect(cmd.status).toBe('PENDING_SYNC');
     expect(cmd.idempotencyKey.length).toBeGreaterThan(8);
+    expect(JSON.parse(cmd.payloadJson)).toEqual({
+      resumeDocId: 'doc-offline-1',
+      coverNote: 'Applied offline'
+    });
 
     const localApps = await store.getCachedApplications('stu-1');
     expect(localApps[0]?.localSyncState).toBe('PENDING_SYNC');
+    expect(localApps[0]?.resumeDocId).toBe('doc-offline-1');
 
     const transport = vi.fn().mockResolvedValueOnce({
       applicationId: 'app-server-1',
